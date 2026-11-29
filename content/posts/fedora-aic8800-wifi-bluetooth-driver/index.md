@@ -1,7 +1,7 @@
 ---
 title: "Fedora 45 折腾 AIC8800D80 (AX900M) USB 免驱网卡"
 date: 2026-11-22
-lastmod: 2026-11-24
+lastmod: 2026-11-29
 description: "记录在 Fedora 45（Linux 7.3.4 内核）下驱动 AX900M（爱科微 AIC8800D80）免驱双模 USB 网卡的过程：从默认识别为 U 盘脱壳、设备超时断开时序、DKMS 驱动编译，到 lsusb -t 接口分流与 aic_zlp_quirk 蓝牙补丁验证。"
 summary: "详细记录 AX900M（AIC8800D80）双模网卡在 Fedora 45 下从存储态脱壳、DKMS 驱动编译，到 Wi-Fi 与蓝牙正常工作的实战排障记录。"
 tags:
@@ -70,6 +70,15 @@ end
         CompositeEnum --> IF01["Interface 0/1 (蓝牙) ──▶ btusb 接管，注册蓝牙控制器并挂接 aic_zlp_quirk"]
         CompositeEnum --> IF2["Interface 2 (无线) ──▶ aic8800_fdrv 接管并注册 wlan0"]
     end
+
+    classDef hw stroke:#f59e0b,stroke-width:2px
+    classDef idx stroke:#2563eb,stroke-width:2px
+    classDef ok stroke:#10b981,stroke-width:2px
+    classDef fault stroke:#ef4444,stroke-width:2px
+    class InsertA,InsertB,Enum5721A,Enum5721B hw
+    class Switch8D80 fault
+    class Enum8D80,LoadFW idx
+    class CompositeEnum,IF01,IF2 ok
 {{< /mermaid >}}
 
 ---
@@ -638,42 +647,100 @@ nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi
 
 在 AIC8800 这类 FullMAC 无线网卡中，宿主机驱动与片上微码有着明确的职责分界：
 
-{{< mermaid >}}
-flowchart LR
-subgraph Host["宿主机 (Host CPU / 内核空间)"]
-direction TB
-NetSub["网络子系统 (cfg80211 / mac80211)"]
-BlueZSub["蓝牙子系统 (BlueZ / btusb)"]
-FDrv["aic8800_fdrv.ko (绑定 If 2)"]
-FwLoader["aic_load_fw.ko"]
-USBCore["Linux USB Core 子系统"]
-FWSrc["根文件系统 /lib/firmware/aic8800*"]
-
-        NetSub <--> FDrv
-        BlueZSub <--> USBCore
-        FDrv <--> USBCore
-        FWSrc -->|request_firmware 读取| FwLoader
-        FwLoader -->|下发 .bin 微码| USBCore
-    end
-
-    subgraph USBBus["USB 物理总线"]
-        direction TB
-        Control["If 0 & If 1 (btusb) / If 2 (aic8800_fdrv)"]
-    end
-
-    subgraph Device["网卡硬件 (AIC8800D80 芯片)"]
-        direction TB
-        MCU["片上 MCU / 微处理器"]
-        SRAM["片上 SRAM (固件运行区)"]
-        RF["无线射频前端"]
-
-        MCU <--> SRAM
-        MCU <--> RF
-    end
-
-    USBCore <--> USBBus
-    USBBus <--> MCU
-{{< /mermaid >}}
+<figure class="not-prose my-6">
+<svg class="w-full h-auto" viewBox="0 0 820 356" role="img" aria-label="Linux 宿主机内核子系统、USB 物理总线与 AIC8800D80 芯片协同架构图" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .aic1 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
+    .aic1 .t-head  { font-size: 14.5px; font-weight: 700; fill: rgb(var(--color-neutral-800)); }
+    .aic1 .t-lbl   { font-size: 13px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
+    .aic1 .t-sub   { font-size: 11.5px; fill: rgb(var(--color-neutral-500)); }
+    .aic1 .c-panel { fill: rgba(var(--color-neutral-200), 0.25); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.4; stroke-dasharray: 5 4; }
+    .aic1 .c-blue   { fill: rgba(59, 130, 246, 0.14); stroke: #2563eb; stroke-width: 1.5; }
+    .aic1 .c-green  { fill: rgba(16, 185, 129, 0.14); stroke: #059669; stroke-width: 1.5; }
+    .aic1 .c-violet { fill: rgba(139, 92, 246, 0.14); stroke: #7c3aed; stroke-width: 1.5; }
+    .aic1 .c-amber  { fill: rgba(245, 158, 11, 0.16); stroke: #d97706; stroke-width: 1.6; }
+    .aic1 .c-muted  { fill: rgba(var(--color-neutral-200), 0.55); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.3; }
+    .aic1 .line-b   { stroke: #2563eb; stroke-width: 1.7; fill: none; }
+    .aic1 .line-v   { stroke: #7c3aed; stroke-width: 1.7; fill: none; }
+    .aic1 .line-a   { stroke: #d97706; stroke-width: 1.7; fill: none; }
+    .aic1 .line-g   { stroke: #059669; stroke-width: 1.7; fill: none; }
+    .aic1 .line-n   { stroke: rgb(var(--color-neutral-500)); stroke-width: 1.8; fill: none; }
+    html.dark .aic1 .t-head  { fill: rgb(var(--color-neutral-100)); }
+    html.dark .aic1 .t-lbl   { fill: rgb(var(--color-neutral-100)); }
+    html.dark .aic1 .t-sub   { fill: rgb(var(--color-neutral-400)); }
+    html.dark .aic1 .c-panel { fill: rgba(var(--color-neutral-800), 0.35); stroke: rgb(var(--color-neutral-600)); }
+    html.dark .aic1 .c-blue   { fill: rgba(59, 130, 246, 0.22); stroke: #60a5fa; }
+    html.dark .aic1 .c-green  { fill: rgba(16, 185, 129, 0.22); stroke: #34d399; }
+    html.dark .aic1 .c-violet { fill: rgba(139, 92, 246, 0.24); stroke: #a78bfa; }
+    html.dark .aic1 .c-amber  { fill: rgba(245, 158, 11, 0.22); stroke: #fbbf24; }
+    html.dark .aic1 .c-muted  { fill: rgba(var(--color-neutral-700), 0.5); stroke: rgb(var(--color-neutral-500)); }
+    html.dark .aic1 .line-b   { stroke: #60a5fa; }
+    html.dark .aic1 .line-v   { stroke: #a78bfa; }
+    html.dark .aic1 .line-a   { stroke: #fbbf24; }
+    html.dark .aic1 .line-g   { stroke: #34d399; }
+    html.dark .aic1 .line-n   { stroke: rgb(var(--color-neutral-400)); }
+  </style>
+  <defs>
+    <marker id="aic1-arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#3b82f6"/></marker>
+    <marker id="aic1-arr-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#8b5cf6"/></marker>
+    <marker id="aic1-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#f59e0b"/></marker>
+    <marker id="aic1-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#10b981"/></marker>
+    <marker id="aic1-arr-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="rgb(var(--color-neutral-400))"/></marker>
+  </defs>
+  <g class="aic1">
+    <rect x="14" y="14" width="382" height="328" rx="10" class="c-panel"/>
+    <text x="205" y="38" text-anchor="middle" class="t-head">宿主机（Host CPU / Linux 内核空间）</text>
+    <rect x="24" y="60" width="122" height="54" rx="6" class="c-blue"/>
+    <text x="85" y="84" text-anchor="middle" class="t-lbl">网络子系统</text>
+    <text x="85" y="102" text-anchor="middle" class="t-sub">cfg80211 / mac80211</text>
+    <rect x="176" y="60" width="122" height="54" rx="6" class="c-blue"/>
+    <text x="237" y="84" text-anchor="middle" class="t-lbl">aic8800_fdrv.ko</text>
+    <text x="237" y="102" text-anchor="middle" class="t-sub">绑定 If 2 · wlan0</text>
+    <line x1="150" y1="87" x2="172" y2="87" class="line-b" marker-start="url(#aic1-arr-b)" marker-end="url(#aic1-arr-b)"/>
+    <rect x="24" y="156" width="122" height="54" rx="6" class="c-violet"/>
+    <text x="85" y="180" text-anchor="middle" class="t-lbl">蓝牙子系统</text>
+    <text x="85" y="198" text-anchor="middle" class="t-sub">BlueZ 协议栈</text>
+    <rect x="176" y="156" width="122" height="54" rx="6" class="c-violet"/>
+    <text x="237" y="180" text-anchor="middle" class="t-lbl">btusb 驱动</text>
+    <text x="237" y="198" text-anchor="middle" class="t-sub">If 0/1 · zlp 补丁</text>
+    <line x1="150" y1="183" x2="172" y2="183" class="line-v" marker-start="url(#aic1-arr-v)" marker-end="url(#aic1-arr-v)"/>
+    <rect x="24" y="252" width="122" height="54" rx="6" class="c-muted"/>
+    <text x="85" y="276" text-anchor="middle" class="t-lbl">/lib/firmware</text>
+    <text x="85" y="294" text-anchor="middle" class="t-sub">aic8800* 微码文件</text>
+    <rect x="176" y="252" width="122" height="54" rx="6" class="c-amber"/>
+    <text x="237" y="276" text-anchor="middle" class="t-lbl">aic_load_fw.ko</text>
+    <text x="237" y="294" text-anchor="middle" class="t-sub">request_firmware</text>
+    <line x1="146" y1="279" x2="172" y2="279" class="line-a" marker-end="url(#aic1-arr-a)"/>
+    <rect x="328" y="60" width="56" height="246" rx="6" class="c-muted"/>
+    <text x="356" y="162" text-anchor="middle" class="t-lbl">Linux</text>
+    <text x="356" y="182" text-anchor="middle" class="t-lbl">USB</text>
+    <text x="356" y="202" text-anchor="middle" class="t-lbl">Core</text>
+    <line x1="302" y1="87" x2="324" y2="87" class="line-b" marker-start="url(#aic1-arr-b)" marker-end="url(#aic1-arr-b)"/>
+    <line x1="302" y1="183" x2="324" y2="183" class="line-v" marker-start="url(#aic1-arr-v)" marker-end="url(#aic1-arr-v)"/>
+    <line x1="298" y1="279" x2="324" y2="279" class="line-a" marker-end="url(#aic1-arr-a)"/>
+    <rect x="422" y="114" width="132" height="138" rx="8" class="c-amber"/>
+    <text x="488" y="144" text-anchor="middle" class="t-head">USB 物理总线</text>
+    <text x="488" y="172" text-anchor="middle" class="t-sub">If 0 &amp; If 1 · btusb</text>
+    <text x="488" y="196" text-anchor="middle" class="t-sub">If 2 · aic8800_fdrv</text>
+    <text x="488" y="220" text-anchor="middle" class="t-sub">下发 .bin 微码</text>
+    <line x1="388" y1="183" x2="418" y2="183" class="line-n" marker-start="url(#aic1-arr-n)" marker-end="url(#aic1-arr-n)"/>
+    <rect x="582" y="14" width="224" height="328" rx="10" class="c-panel"/>
+    <text x="694" y="38" text-anchor="middle" class="t-head">网卡硬件（AIC8800D80）</text>
+    <rect x="602" y="62" width="184" height="54" rx="6" class="c-amber"/>
+    <text x="694" y="86" text-anchor="middle" class="t-lbl">片上 SRAM</text>
+    <text x="694" y="104" text-anchor="middle" class="t-sub">固件微码运行区</text>
+    <rect x="602" y="156" width="184" height="54" rx="6" class="c-blue"/>
+    <text x="694" y="180" text-anchor="middle" class="t-lbl">片上 MCU / 微处理器</text>
+    <text x="694" y="198" text-anchor="middle" class="t-sub">USB 枚举与协议调度</text>
+    <rect x="602" y="250" width="184" height="54" rx="6" class="c-green"/>
+    <text x="694" y="274" text-anchor="middle" class="t-lbl">无线射频前端</text>
+    <text x="694" y="292" text-anchor="middle" class="t-sub">Wi-Fi 6 / 蓝牙 5.4</text>
+    <line x1="558" y1="183" x2="598" y2="183" class="line-n" marker-start="url(#aic1-arr-n)" marker-end="url(#aic1-arr-n)"/>
+    <line x1="694" y1="120" x2="694" y2="152" class="line-a" marker-start="url(#aic1-arr-a)" marker-end="url(#aic1-arr-a)"/>
+    <line x1="694" y1="214" x2="694" y2="246" class="line-g" marker-start="url(#aic1-arr-g)" marker-end="url(#aic1-arr-g)"/>
+  </g>
+</svg>
+</figure>
 
 - **驱动程序（`.ko`，例如 `aic8800_fdrv.ko`）**：
     - 存放在宿主机 `/lib/modules/$(uname -r)/extra/` 目录，运行在 **宿主机 CPU 内核态**；
