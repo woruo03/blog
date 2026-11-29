@@ -50,18 +50,10 @@
     {{ $meta.Add "partials" (slice (partial "meta/edit.html" .)) }}
   {{ end }}
 
-  {{/* ZenMode 按钮已移至主标题末尾，此处不再加入元数据切片 */}}
-
-  {{ $metaPartials := $meta.Get "partials" }}
-  {{ $showDraft := and (eq $scope "single") .Draft site.Params.article.showDraftLabel }}
-  {{ if or $metaPartials $showDraft }}
+  {{/* ZenMode 按钮与草稿状态徽章均已移至单页主标题行（single.html），此处仅渲染元数据切片 */}}
+  {{ with $meta.Get "partials" }}
     <div class="flex flex-row flex-wrap items-center">
-      {{ with $metaPartials }}
-        {{ delimit . "<span class=\"px-2 text-primary-500\">&middot;</span>" | safeHTML }}
-      {{ end }}
-      {{ if $showDraft }}
-        <span class="ps-2">{{ partial "badge.html" (i18n "article.draft" | emojify) }}</span>
-      {{ end }}
+      {{ delimit . "<span class=\"px-2 text-primary-500\">&middot;</span>" | safeHTML }}
     </div>
   {{ end }}
 

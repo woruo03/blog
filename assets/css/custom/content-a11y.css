@@ -100,6 +100,12 @@ html.dark .mermaid .edgeLabel rect {
     .bf-scheme-dot {
         border-color: CanvasText;
     }
+
+    .bf-draft-badge {
+        border: 1px dashed CanvasText;
+        color: CanvasText;
+        background-color: Canvas;
+    }
 }
 
 /* 6. 无脚本环境优雅降级 */

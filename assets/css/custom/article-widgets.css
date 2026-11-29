@@ -1,5 +1,5 @@
 /* ============================================================
-   文章交互组件：浏览量/点赞、卡片与分类药丸、面包屑与底部分享栏
+   文章交互组件：浏览量/点赞、卡片与分类药丸、面包屑、底部分享栏与草稿状态徽章
    ============================================================ */
 
 /* 1. 文章元数据浏览量与点赞排版与色彩 */
@@ -271,4 +271,121 @@ html.dark .bf-share-btn[data-failed] + .bf-share-tip {
         transform: translateX(-50%);
         transition: opacity 150ms ease-out;
     }
+}
+
+/* 4. 草稿状态徽章与卡片/列表标题行布局 */
+:root {
+    --bf-draft-fg: #92400e;
+    --bf-draft-bg: rgba(245, 158, 11, 0.12);
+    --bf-draft-border: rgba(180, 83, 9, 0.38);
+}
+
+:root.dark {
+    --bf-draft-fg: #fbbf24;
+    --bf-draft-bg: rgba(245, 158, 11, 0.14);
+    --bf-draft-border: rgba(251, 191, 36, 0.38);
+}
+
+@media (prefers-contrast: more) {
+    :root {
+        --bf-draft-fg: #78350f;
+        --bf-draft-bg: rgba(245, 158, 11, 0.18);
+        --bf-draft-border: rgba(146, 64, 14, 0.72);
+    }
+
+    :root.dark {
+        --bf-draft-fg: #fde68a;
+        --bf-draft-bg: rgba(245, 158, 11, 0.2);
+        --bf-draft-border: rgba(252, 211, 77, 0.72);
+    }
+}
+
+.bf-draft-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 9999px;
+    border: 1px solid var(--bf-draft-border);
+    background-color: var(--bf-draft-bg);
+    color: var(--bf-draft-fg);
+    line-height: 1;
+    flex-shrink: 0;
+    user-select: none;
+    cursor: default;
+}
+
+.bf-draft-badge--sm {
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    font-size: 0.8125rem;
+}
+
+.bf-draft-badge--md {
+    inline-size: 1.875rem;
+    block-size: 1.875rem;
+    font-size: 1rem;
+}
+
+.bf-draft-badge__icon,
+.bf-draft-badge__icon .icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.bf-draft-badge__icon svg {
+    width: 1em;
+    height: 1em;
+    display: block;
+}
+
+/* 视觉隐藏文本以保持仅显示图标，同时向屏幕阅读器保留“草稿”语义 */
+.bf-draft-badge__label {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+}
+
+.bf-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.625rem;
+}
+
+.bf-card-title-link {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.bf-card-header .bf-draft-badge {
+    margin-top: 0.125rem;
+}
+
+.bf-article-link-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.625rem;
+}
+
+.bf-card-header h2,
+.bf-article-link-header h2 {
+    margin: 0;
+}
+
+/* 避免内部 icon.html 的 position: relative 截断卡片/列表项 a::before 的整卡点击热区 */
+.bf-card-header .bf-draft-badge,
+.bf-article-link-header .bf-draft-badge {
+    pointer-events: none;
 }
