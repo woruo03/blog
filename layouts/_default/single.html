@@ -25,6 +25,9 @@
         <h1 class="my-0 text-4xl font-extrabold text-neutral-900 dark:text-neutral">
           {{ .Title | emojify }}
         </h1>
+        {{ if and .Draft site.Params.article.showDraftLabel }}
+          {{ partial "meta/draft-badge.html" (dict "size" "md") }}
+        {{ end }}
         {{ if or .Params.showZenMode (and site.Params.article.showZenMode (ne .Params.showZenMode false)) }}
           <div class="inline-flex items-center">
             {{ partial "meta/zen-mode.html" . }}

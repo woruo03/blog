@@ -1,0 +1,10 @@
+{{/* 草稿状态图标徽章：暖琥珀圆形描边笔尖图标（仅展示图标，保留屏幕阅读器语义文本与桌面悬停提示；支持 size: sm | md） */}}
+{{- $size := "sm" -}}
+{{- if reflect.IsMap . -}}
+  {{- $size = .size | default "sm" -}}
+{{- end -}}
+{{- $draftLabel := i18n "article.draft" | emojify -}}
+<span class="bf-draft-badge bf-draft-badge--{{ $size }} not-prose" title="{{ $draftLabel }}">
+  <span class="bf-draft-badge__icon" aria-hidden="true">{{ partial "icon.html" "draft" }}</span>
+  <span class="bf-draft-badge__label">{{ $draftLabel }}</span>
+</span>

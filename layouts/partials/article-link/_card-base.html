@@ -23,20 +23,15 @@
         {{ with $featureImagePosition }}style="object-position: {{ . | safeCSS }};"{{ end }} />
     </div>
   {{ end }}
-  {{ if and $page.Draft site.Params.article.showDraftLabel }}
-    <span class="absolute top-0 right-0 m-2">
-      {{ partial "badge.html" (i18n "article.draft" | emojify) }}
-    </span>
-  {{ end }}
   <div class="p-4 pb-6">
-    <header>
+    <header class="bf-card-header">
       <a
         {{ with $page.Params.externalUrl }}
           href="{{ . }}" target="_blank" rel="external noopener noreferrer"
         {{ else }}
           href="{{ $page.RelPermalink }}"
         {{ end }}
-        class="not-prose before:absolute before:inset-0 decoration-primary-500 dark:text-neutral text-xl font-bold text-neutral-800 hover:underline hover:underline-offset-2">
+        class="bf-card-title-link not-prose before:absolute before:inset-0 decoration-primary-500 dark:text-neutral text-xl font-bold text-neutral-800 hover:underline hover:underline-offset-2">
         <h2>
           {{ $page.Title | emojify }}
           {{ if $page.Params.externalUrl }}
@@ -47,6 +42,9 @@
           {{ end }}
         </h2>
       </a>
+      {{ if and $page.Draft site.Params.article.showDraftLabel }}
+        {{ partial "meta/draft-badge.html" (dict "size" "sm") }}
+      {{ end }}
     </header>
     <div class="text-sm text-neutral-500 dark:text-neutral-400">
       {{ partial "article-meta/basic.html" $page }}

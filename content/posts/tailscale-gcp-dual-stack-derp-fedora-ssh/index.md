@@ -1,10 +1,21 @@
 ---
 title: "Tailscale + GCP 双栈自建 DERP：远程 SSH 连接家里 Fedora 实战"
 date: 2026-11-28
-lastmod: 2026-11-28
+lastmod: 2026-11-29
 description: "记录使用 Tailscale 搭配 GCP 双栈 e2-micro 自建 DERP 远程 SSH 连接家里 Fedora 的过程，涵盖方案选型、底层原理、UDP GRO 网卡调优、acme.sh 双栈签证书、Docker 鉴权部署、Mihomo TUN 共存与 SELinux 排坑。"
 summary: "从方案选型、WireGuard 与 DERP 机制，到 GCP 双栈 DERP 部署、UDP GRO 优化、Fedora 原生 sshd 加固与 Clash/Mihomo TUN 共存的实战笔记。"
-tags: ["Tailscale", "DERP", "GCP", "Fedora", "SSH", "IPv6", "Mihomo", "Linux", "网络优化"]
+tags:
+    [
+        "Tailscale",
+        "DERP",
+        "GCP",
+        "Fedora",
+        "SSH",
+        "IPv6",
+        "Mihomo",
+        "Linux",
+        "网络优化",
+    ]
 categories: ["技术实战"]
 slug: "tailscale-gcp-dual-stack-derp-fedora-ssh"
 draft: false
@@ -24,11 +35,11 @@ showZenMode: true
 
 远程访问内网主机常见有三种路线：
 
-| 方案类型                                               | 连通率                       | 延迟与带宽                 | 客户端要求       | 适用场景                           |
-| :----------------------------------------------------- | :--------------------------- | :------------------------- | :--------------- | :--------------------------------- |
-| 混合方案：打洞为主 + 自建中转兜底（Tailscale + DERP）  | 100%（打洞失败自动回落）     | 直连跑满家宽上传，延迟最低 | 两端安装 Tailscale | 日常主力：SSH、远程开发、传大文件  |
-| 纯服务器中转（frp / autossh 反向隧道）                 | 100%（无视任何 NAT）         | 受限于服务器带宽与绕路延迟 | 仅需原生 `ssh`   | 纯命令行操作、临时在他人设备上连接 |
-| 纯 P2P 打洞（无中转兜底）                              | 视 NAT 类型而定，对称 NAT 易失败 | 延迟最低，不消耗服务器流量 | 两端安装组网工具 | 网络环境固定且确认非对称 NAT       |
+| 方案类型                                              | 连通率                           | 延迟与带宽                 | 客户端要求         | 适用场景                           |
+| :---------------------------------------------------- | :------------------------------- | :------------------------- | :----------------- | :--------------------------------- |
+| 混合方案：打洞为主 + 自建中转兜底（Tailscale + DERP） | 100%（打洞失败自动回落）         | 直连跑满家宽上传，延迟最低 | 两端安装 Tailscale | 日常主力：SSH、远程开发、传大文件  |
+| 纯服务器中转（frp / autossh 反向隧道）                | 100%（无视任何 NAT）             | 受限于服务器带宽与绕路延迟 | 仅需原生 `ssh`     | 纯命令行操作、临时在他人设备上连接 |
+| 纯 P2P 打洞（无中转兜底）                             | 视 NAT 类型而定，对称 NAT 易失败 | 延迟最低，不消耗服务器流量 | 两端安装组网工具   | 网络环境固定且确认非对称 NAT       |
 
 最终选择 Tailscale 搭配公网服务器自建 DERP：能直连时自动走 P2P；遇到手机 5G 或家宽对称型 NAT 导致打洞失败时，自动切到自己服务器上的 DERP 加密中转。这样既保证连通率，又不需要把家里的 `22` 端口暴露到公网。
 
@@ -49,34 +60,87 @@ showZenMode: true
 
 当两端 NAT 过于严格、UDP 打洞失败时，就轮到 DERP 上场。DERP（Designated Encrypted Relay for Packets）是 [Tailscale 官方架构](https://tailscale.com/docs/reference/derp-servers) 中的加密中继协议，承担“打洞前的信令牵线”和“打洞失败时的中转兜底”两个角色：
 
-{{< mermaid >}}
-flowchart TB
-    subgraph Home["家里局域网"]
-        Fedora["Fedora 台式机<br/>tailscale0 + 原生 sshd"]
-    end
-
-    subgraph External["外部网络 (手机 5G / 笔记本)"]
-        Client["外部终端<br/>SSH 客户端 + Tailscale"]
-    end
-
-    subgraph Control["Tailscale 控制面"]
-        Coord["协调服务器<br/>分发节点公钥与公网坐标"]
-    end
-
-    subgraph GCP["GCP e2-micro (双栈 Debian 12)"]
-        STUN["STUN 服务 (UDP 3478)<br/>探测公网 IP 与端口"]
-        DERP["自建 derper (TCP 12345 TLS)<br/>公钥鉴权 + 盲转密文"]
-    end
-
-    Fedora -.->|交换公钥与端点| Coord
-    Client -.->|交换公钥与端点| Coord
-    Fedora -.->|NAT 探测| STUN
-    Client -.->|NAT 探测| STUN
-
-    Client ==>|优先: WireGuard UDP P2P 直连| Fedora
-    Client -->|兜底: TLS 长连接中转| DERP
-    Fedora -->|兜底: TLS 长连接中转| DERP
-{{< /mermaid >}}
+<figure class="not-prose my-6">
+<svg class="w-full h-auto" viewBox="0 0 820 390" role="img" aria-label="Tailscale P2P 直连、控制面与 GCP 双栈自建 DERP 中转架构图" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .ts1 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
+    .ts1 .t-head  { font-size: 14.5px; font-weight: 700; fill: rgb(var(--color-neutral-800)); }
+    .ts1 .t-lbl   { font-size: 13px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
+    .ts1 .t-sub   { font-size: 11.5px; fill: rgb(var(--color-neutral-500)); }
+    .ts1 .t-g     { font-size: 12.5px; font-weight: 700; fill: #059669; }
+    .ts1 .t-v     { font-size: 12px; font-weight: 600; fill: #7c3aed; }
+    .ts1 .t-a     { font-size: 12px; font-weight: 600; fill: #d97706; }
+    .ts1 .c-panel { fill: rgba(var(--color-neutral-200), 0.25); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.4; stroke-dasharray: 5 4; }
+    .ts1 .c-blue   { fill: rgba(59, 130, 246, 0.14); stroke: #2563eb; stroke-width: 1.6; }
+    .ts1 .c-green  { fill: rgba(16, 185, 129, 0.14); stroke: #059669; stroke-width: 1.6; }
+    .ts1 .c-violet { fill: rgba(139, 92, 246, 0.14); stroke: #7c3aed; stroke-width: 1.6; }
+    .ts1 .c-amber  { fill: rgba(245, 158, 11, 0.16); stroke: #d97706; stroke-width: 1.5; }
+    .ts1 .c-muted  { fill: rgba(var(--color-neutral-200), 0.55); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.4; }
+    .ts1 .line-g   { stroke: #059669; stroke-width: 2.5; fill: none; }
+    .ts1 .line-n   { stroke: rgb(var(--color-neutral-500)); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+    .ts1 .line-a   { stroke: #d97706; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+    .ts1 .line-v   { stroke: #7c3aed; stroke-width: 1.9; fill: none; }
+    html.dark .ts1 .t-head  { fill: rgb(var(--color-neutral-100)); }
+    html.dark .ts1 .t-lbl   { fill: rgb(var(--color-neutral-100)); }
+    html.dark .ts1 .t-sub   { fill: rgb(var(--color-neutral-400)); }
+    html.dark .ts1 .t-g     { fill: #34d399; }
+    html.dark .ts1 .t-v     { fill: #a78bfa; }
+    html.dark .ts1 .t-a     { fill: #fbbf24; }
+    html.dark .ts1 .c-panel { fill: rgba(var(--color-neutral-800), 0.35); stroke: rgb(var(--color-neutral-600)); }
+    html.dark .ts1 .c-blue   { fill: rgba(59, 130, 246, 0.22); stroke: #60a5fa; }
+    html.dark .ts1 .c-green  { fill: rgba(16, 185, 129, 0.22); stroke: #34d399; }
+    html.dark .ts1 .c-violet { fill: rgba(139, 92, 246, 0.24); stroke: #a78bfa; }
+    html.dark .ts1 .c-amber  { fill: rgba(245, 158, 11, 0.22); stroke: #fbbf24; }
+    html.dark .ts1 .c-muted  { fill: rgba(var(--color-neutral-700), 0.5); stroke: rgb(var(--color-neutral-500)); }
+    html.dark .ts1 .line-g   { stroke: #34d399; }
+    html.dark .ts1 .line-n   { stroke: rgb(var(--color-neutral-400)); }
+    html.dark .ts1 .line-a   { stroke: #fbbf24; }
+    html.dark .ts1 .line-v   { stroke: #a78bfa; }
+  </style>
+  <defs>
+    <marker id="ts1-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#10b981"/></marker>
+    <marker id="ts1-arr-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="rgb(var(--color-neutral-400))"/></marker>
+    <marker id="ts1-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#f59e0b"/></marker>
+    <marker id="ts1-arr-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#8b5cf6"/></marker>
+  </defs>
+  <g class="ts1">
+    <rect x="20" y="18" width="234" height="80" rx="8" class="c-blue"/>
+    <text x="137" y="44" text-anchor="middle" class="t-head">外部终端（手机 5G / 笔记本）</text>
+    <text x="137" y="66" text-anchor="middle" class="t-sub">SSH 客户端 + Tailscale</text>
+    <text x="137" y="84" text-anchor="middle" class="t-sub">外部网络</text>
+    <rect x="566" y="18" width="234" height="80" rx="8" class="c-green"/>
+    <text x="683" y="44" text-anchor="middle" class="t-head">Fedora 台式机</text>
+    <text x="683" y="66" text-anchor="middle" class="t-sub">tailscale0 + 原生 sshd</text>
+    <text x="683" y="84" text-anchor="middle" class="t-sub">家里局域网</text>
+    <line x1="260" y1="58" x2="560" y2="58" class="line-g" marker-start="url(#ts1-arr-g)" marker-end="url(#ts1-arr-g)"/>
+    <text x="410" y="45" text-anchor="middle" class="t-g">优先：WireGuard UDP P2P 直连</text>
+    <text x="410" y="76" text-anchor="middle" class="t-sub">端到端加密 · 延迟最低 · 不耗中转流量</text>
+    <rect x="266" y="132" width="288" height="62" rx="8" class="c-muted"/>
+    <text x="410" y="158" text-anchor="middle" class="t-head">Tailscale 控制面（协调服务器）</text>
+    <text x="410" y="179" text-anchor="middle" class="t-sub">分发节点公钥与公网坐标</text>
+    <path d="M188,98 L188,163 L262,163" class="line-n" marker-end="url(#ts1-arr-n)"/>
+    <path d="M632,98 L632,163 L558,163" class="line-n" marker-end="url(#ts1-arr-n)"/>
+    <text x="225" y="153" text-anchor="middle" class="t-sub">交换公钥</text>
+    <text x="595" y="153" text-anchor="middle" class="t-sub">交换公钥</text>
+    <rect x="196" y="220" width="428" height="156" rx="10" class="c-panel"/>
+    <text x="410" y="244" text-anchor="middle" class="t-head">GCP e2-micro（双栈 Debian 12）</text>
+    <rect x="216" y="258" width="388" height="46" rx="6" class="c-amber"/>
+    <text x="410" y="279" text-anchor="middle" class="t-lbl">STUN 服务（UDP 3478）</text>
+    <text x="410" y="296" text-anchor="middle" class="t-sub">探测两端公网 IP 与 NAT 端口</text>
+    <rect x="216" y="314" width="388" height="50" rx="6" class="c-violet"/>
+    <text x="410" y="336" text-anchor="middle" class="t-lbl">自建 derper（TCP 12345 TLS）</text>
+    <text x="410" y="354" text-anchor="middle" class="t-sub">公钥鉴权防白嫖 · 盲转 WireGuard 密文</text>
+    <path d="M126,98 L126,281 L212,281" class="line-a" marker-end="url(#ts1-arr-a)"/>
+    <path d="M694,98 L694,281 L608,281" class="line-a" marker-end="url(#ts1-arr-a)"/>
+    <text x="166" y="271" text-anchor="middle" class="t-a">NAT 探测</text>
+    <text x="654" y="271" text-anchor="middle" class="t-a">NAT 探测</text>
+    <path d="M68,104 L68,339 L210,339" class="line-v" marker-start="url(#ts1-arr-v)" marker-end="url(#ts1-arr-v)"/>
+    <path d="M752,104 L752,339 L610,339" class="line-v" marker-start="url(#ts1-arr-v)" marker-end="url(#ts1-arr-v)"/>
+    <text x="128" y="357" text-anchor="middle" class="t-v">兜底：TLS 中转</text>
+    <text x="692" y="357" text-anchor="middle" class="t-v">兜底：TLS 中转</text>
+  </g>
+</svg>
+</figure>
 
 自建 DERP 节点的四个工作机制：
 
@@ -306,32 +370,32 @@ derper: serving on :12345 with TLS
 
 ```json
 {
-  "acls": [
-    {
-      "action": "accept",
-      "src": ["*"],
-      "dst": ["*:*"]
+    "acls": [
+        {
+            "action": "accept",
+            "src": ["*"],
+            "dst": ["*:*"]
+        }
+    ],
+    "derpMap": {
+        "OmitDefaultRegions": true,
+        "Regions": {
+            "900": {
+                "RegionID": 900,
+                "RegionCode": "gcp",
+                "RegionName": "GCP Custom DERP",
+                "Nodes": [
+                    {
+                        "Name": "1",
+                        "RegionID": 900,
+                        "HostName": "derp.example.com",
+                        "DERPPort": 12345,
+                        "STUNPort": 3478
+                    }
+                ]
+            }
+        }
     }
-  ],
-  "derpMap": {
-    "OmitDefaultRegions": true,
-    "Regions": {
-      "900": {
-        "RegionID": 900,
-        "RegionCode": "gcp",
-        "RegionName": "GCP Custom DERP",
-        "Nodes": [
-          {
-            "Name": "1",
-            "RegionID": 900,
-            "HostName": "derp.example.com",
-            "DERPPort": 12345,
-            "STUNPort": 3478
-          }
-        ]
-      }
-    }
-  }
 }
 ```
 
@@ -371,6 +435,7 @@ sudo tailscale up --accept-dns=false
 如果此前是从 Fedora 自带源安装再切到官方包升级，RPM 脚本可能会输出 `Failed to set unit properties on tailscale-systray.service: Unit tailscale-systray.service not found.`。这是未启用系统托盘图标服务导致的无害提示，不影响 `tailscaled` 核心守护进程；升级完成后执行 `sudo systemctl restart tailscaled` 并用 `tailscale status` 核对状态即可，不必重新跑 `tailscale up`。
 
 > [!TIP]
+>
 > - **禁用密钥过期**：登录完成后，建议进入 Tailscale 网页后台的 **Machines** 列表找到家里的 Fedora，点击右侧菜单开启 **Disable key expiry**，避免默认 180 天后密钥过期导致远程失联。
 > - **免 `sudo` 操作**：执行一次 `sudo tailscale set --operator=$USER` 后，当前用户日常运行 `tailscale` 子命令就不再需要反复输入 `sudo`。
 
@@ -386,46 +451,46 @@ sudo tailscale up --accept-dns=false
 
 1. **Tailscale 侧关闭 DNS 接管**：
 
-   ```bash
-   sudo tailscale set --accept-dns=false
-   ```
+    ```bash
+    sudo tailscale set --accept-dns=false
+    ```
 
-   执行后系统 DNS 统一交由 Clash Verge Rev 管理，不影响 Tailscale 组网和 `100.x.y.z` 互通（只是无法直接使用 MagicDNS 短主机名，用 IP 或 `~/.ssh/config` 别名替代即可）。
+    执行后系统 DNS 统一交由 Clash Verge Rev 管理，不影响 Tailscale 组网和 `100.x.y.z` 互通（只是无法直接使用 MagicDNS 短主机名，用 IP 或 `~/.ssh/config` 别名替代即可）。
 
 2. **在 Mihomo 配置（或 Clash Verge Rev 的全局扩展配置 Merge）中补充三处规则**，合并到对应区块，不要重复定义同名顶级键：
 
-   ```yaml
-   dns:
-     fake-ip-filter:
-       # 避免自建 DERP 与 Tailscale 控制面域名被解析成 198.18.x.x 假 IP
-       - "derp.example.com"
-       - "+.ts.net"
-       - "+.tailscale.com"
-       - "+.tailscale.io"
+    ```yaml
+    dns:
+        fake-ip-filter:
+            # 避免自建 DERP 与 Tailscale 控制面域名被解析成 198.18.x.x 假 IP
+            - "derp.example.com"
+            - "+.ts.net"
+            - "+.tailscale.com"
+            - "+.tailscale.io"
 
-   tun:
-     # 排除 Tailscale IPv4 CGNAT 与 IPv6 ULA 网段，防止 strict-route 劫持内网流量
-     route-exclude-address:
-       - 100.64.0.0/10
-       - fd7a:115c:a1e0::/48
+    tun:
+        # 排除 Tailscale IPv4 CGNAT 与 IPv6 ULA 网段，防止 strict-route 劫持内网流量
+        route-exclude-address:
+            - 100.64.0.0/10
+            - fd7a:115c:a1e0::/48
 
-   rules:
-     # 放在顶部私有规则区，避免直连 DERP/STUN 与内网流量落入末尾 MATCH,PROXY
-     - DOMAIN,derp.example.com,DIRECT
-     - DOMAIN-SUFFIX,ts.net,DIRECT
-     - IP-CIDR,<你的公网IPv4>/32,DIRECT,no-resolve
-     - IP-CIDR6,<你的公网IPv6前缀>/96,DIRECT,no-resolve
-     - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
-     - IP-CIDR6,fc00::/7,DIRECT,no-resolve
-   ```
+    rules:
+        # 放在顶部私有规则区，避免直连 DERP/STUN 与内网流量落入末尾 MATCH,PROXY
+        - DOMAIN,derp.example.com,DIRECT
+        - DOMAIN-SUFFIX,ts.net,DIRECT
+        - IP-CIDR,<你的公网IPv4>/32,DIRECT,no-resolve
+        - IP-CIDR6,<你的公网IPv6前缀>/96,DIRECT,no-resolve
+        - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+        - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+    ```
 
 3. **重载配置并清缓存验证**：保存并重载 Clash Verge Rev 后，如果此前已经缓存过假 IP，先清理系统 DNS 缓存再重启 `tailscaled`：
 
-   ```bash
-   sudo resolvectl flush-caches
-   sudo systemctl restart tailscaled
-   tailscale status
-   ```
+    ```bash
+    sudo resolvectl flush-caches
+    sudo systemctl restart tailscaled
+    tailscale status
+    ```
 
 ### 3. 绕开 SELinux 拦截：关闭 Tailscale SSH，改用原生 `sshd` 并加固
 
@@ -554,20 +619,20 @@ sudo systemctl restart NetworkManager
 
 ## 六、 Tailscale 常用命令速查
 
-| 命令                                     | 说明                                                         |
-| :--------------------------------------- | :----------------------------------------------------------- |
-| `sudo tailscale up --accept-dns=false`   | 登录并启动连接（不接管系统 DNS）                             |
-| `sudo tailscale down`                    | 临时断开连接（保留登录态）                                   |
-| `sudo tailscale logout`                  | 注销当前设备并退出账号                                       |
-| `sudo tailscale set <参数>`              | 在线修改配置项（如 `--ssh=false`、`--accept-dns=false`、`--operator=$USER`） |
-| `tailscale version`                      | 查看当前 Tailscale 版本信息                                  |
-| `sudo tailscale update`                  | 升级到官方最新版（需已添加官方软件源）                       |
-| `tailscale status`                       | 查看所有在线设备、IP、直连/中转状态及健康警告                |
-| `tailscale ip -4` / `tailscale ip -6`    | 查看本机 Tailscale IPv4 / IPv6                               |
-| `tailscale ping <目标IP或主机名>`        | 查看两台设备间是 `via IP:Port` 直连还是 `via DERP` 中转      |
-| `tailscale netcheck`                     | 检测本机 NAT 类型、IPv6 状态与 DERP 延迟                     |
-| `sudo tailscale debug derp gcp`          | 诊断自建 DERP 节点的 TLS 与 STUN 连通性                      |
-| `tailscale file cp <文件> <主机名>:`     | 通过 Taildrop 在自有设备间直接传文件                         |
+| 命令                                   | 说明                                                                         |
+| :------------------------------------- | :--------------------------------------------------------------------------- |
+| `sudo tailscale up --accept-dns=false` | 登录并启动连接（不接管系统 DNS）                                             |
+| `sudo tailscale down`                  | 临时断开连接（保留登录态）                                                   |
+| `sudo tailscale logout`                | 注销当前设备并退出账号                                                       |
+| `sudo tailscale set <参数>`            | 在线修改配置项（如 `--ssh=false`、`--accept-dns=false`、`--operator=$USER`） |
+| `tailscale version`                    | 查看当前 Tailscale 版本信息                                                  |
+| `sudo tailscale update`                | 升级到官方最新版（需已添加官方软件源）                                       |
+| `tailscale status`                     | 查看所有在线设备、IP、直连/中转状态及健康警告                                |
+| `tailscale ip -4` / `tailscale ip -6`  | 查看本机 Tailscale IPv4 / IPv6                                               |
+| `tailscale ping <目标IP或主机名>`      | 查看两台设备间是 `via IP:Port` 直连还是 `via DERP` 中转                      |
+| `tailscale netcheck`                   | 检测本机 NAT 类型、IPv6 状态与 DERP 延迟                                     |
+| `sudo tailscale debug derp gcp`        | 诊断自建 DERP 节点的 TLS 与 STUN 连通性                                      |
+| `tailscale file cp <文件> <主机名>:`   | 通过 Taildrop 在自有设备间直接传文件                                         |
 
 ---
 

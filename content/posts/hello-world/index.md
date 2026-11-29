@@ -1,7 +1,7 @@
 ---
 title: "Markdown 语法与博客功能展示大全"
 date: 2026-11-13
-lastmod: 2026-11-24
+lastmod: 2026-11-29
 description: "本文涵盖 Markdown 标准排版语法与 Blowfish 主题扩展组件，可作为日常撰写博文的查阅手册与模板字典。"
 summary: "包含标题、排版、列表、表格、代码块、KaTeX 公式、Mermaid 图表、GitHub Alerts 及 Blowfish 短代码等全功能展示。"
 tags: ["Markdown", "语法手册", "Hugo", "Blowfish"]
@@ -260,6 +260,13 @@ B -->|检查排版满意| C["git commit -m '新文章'"]
 C --> D["git push 推送到 GitHub"]
 D --> E["Cloudflare Pages 自动构建"]
 E --> F["全球 CDN 访问 blog.woruo03.com"]
+
+    classDef hw stroke:#f59e0b,stroke-width:2px
+    classDef idx stroke:#2563eb,stroke-width:2px
+    classDef ok stroke:#10b981,stroke-width:2px
+    class A,B hw
+    class C,D,E idx
+    class F ok
 {{< /mermaid >}}
 
 ### 9.2 时序图 (Sequence Diagram)
@@ -281,10 +288,10 @@ participant Giscus as Giscus 评论服务
 ### 9.3 状态机图 (State Diagram)
 {{< mermaid >}}
 stateDiagram-v2
-[_] --> Draft : 撰写初稿 (draft: true)
+[*] --> Draft : 撰写初稿 (draft: true)
 Draft --> Review : 本地预览排版
 Review --> Published : 去掉 draft 标签并发布
-Published --> [_]
+Published --> [*]
 {{< /mermaid >}}
 
 ---

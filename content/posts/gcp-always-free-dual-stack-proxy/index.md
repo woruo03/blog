@@ -1,7 +1,7 @@
 ---
 title: "基于 GCP 永久免费层的双栈代理与面板隐身配置指南"
 date: 2026-11-17
-lastmod: 2026-11-24
+lastmod: 2026-11-29
 description: "详解如何基于 GCP Always Free 免费层（e2-micro + Standard 网络）构建双栈 VLESS-Reality 代理，结合 Cloudflare CDN 隐蔽 3x-ui 面板，并配合 Linux 桌面端 Mihomo TUN 模式实现高效分流与零账单运维。"
 summary: "涵盖 GCP 计费规则与双栈 VPC 搭建、高延迟内核与 Zram 调优、Reality 协议与面板安全回源、Mihomo 双栈分流配置，以及 3 个典型网络黑洞与端口排障复盘。"
 tags: ["GCP", "Xray", "Reality", "IPv6", "Mihomo", "Linux", "网络优化"]
@@ -46,34 +46,95 @@ GCP 的出站网络分为 Premium（高级层级）和 Standard（标准层级�
 
 方案将代理业务流量与面板管理流量分开走不同路径：
 
-{{< mermaid >}}
-flowchart TD
-subgraph ClientSide["客户端环境 (Linux Desktop)"]
-App["应用程序 / 浏览器"]
-Mihomo["Mihomo 内核 (TUN 接管)"]
-App -->|全局网络接管| Mihomo
-end
-
-    subgraph InternetEdge["公共网络边界"]
-        CF["Cloudflare CDN (WAF + 代理反代)"]
-    end
-
-    subgraph GCP["GCP 基础设施 (us-west1-b / Standard Tier)"]
-        FW["GCP 虚拟防火墙 (最小权限过滤)"]
-
-        subgraph Instance["e2-micro (Debian + Zram 压缩)"]
-            Xray["Xray 核心 (TCP:443 Reality 直连)"]
-            Panel["3x-ui 面板 (TCP:8443 + 源站证书)"]
-        end
-    end
-
-    Mihomo -->|业务流量: 直连 TCP:443 / Vision 流控| FW
-    Mihomo -.->|管理流量: 访问 panel.example.com| CF
-    CF -->|安全回源: 仅放行 Cloudflare 网段| FW
-
-    FW -->|允许访问 443| Xray
-    FW -->|允许特定来源访问 8443| Panel
-{{< /mermaid >}}
+<figure class="not-prose my-6">
+<svg class="w-full h-auto" viewBox="0 0 820 344" role="img" aria-label="客户端 Mihomo、Cloudflare CDN 与 GCP 双栈 VLESS-Reality 代理流量拓扑图" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .gcp1 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
+    .gcp1 .t-head  { font-size: 14.5px; font-weight: 700; fill: rgb(var(--color-neutral-800)); }
+    .gcp1 .t-lbl   { font-size: 13px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
+    .gcp1 .t-sub   { font-size: 11.5px; fill: rgb(var(--color-neutral-500)); }
+    .gcp1 .t-g     { font-size: 12px; font-weight: 600; fill: #059669; }
+    .gcp1 .t-a     { font-size: 12px; font-weight: 600; fill: #d97706; }
+    .gcp1 .c-panel { fill: rgba(var(--color-neutral-200), 0.25); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.4; stroke-dasharray: 5 4; }
+    .gcp1 .c-blue   { fill: rgba(59, 130, 246, 0.14); stroke: #2563eb; stroke-width: 1.5; }
+    .gcp1 .c-green  { fill: rgba(16, 185, 129, 0.14); stroke: #059669; stroke-width: 1.5; }
+    .gcp1 .c-violet { fill: rgba(139, 92, 246, 0.14); stroke: #7c3aed; stroke-width: 1.5; }
+    .gcp1 .c-amber  { fill: rgba(245, 158, 11, 0.16); stroke: #d97706; stroke-width: 1.6; }
+    .gcp1 .c-red    { fill: rgba(239, 68, 68, 0.13);  stroke: #dc2626; stroke-width: 1.5; }
+    .gcp1 .c-muted  { fill: rgba(var(--color-neutral-200), 0.55); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.3; }
+    .gcp1 .line-n   { stroke: rgb(var(--color-neutral-500)); stroke-width: 1.6; fill: none; }
+    .gcp1 .line-g   { stroke: #059669; stroke-width: 2; fill: none; }
+    .gcp1 .line-a   { stroke: #d97706; stroke-width: 1.8; stroke-dasharray: 6 4; fill: none; }
+    .gcp1 .line-v   { stroke: #7c3aed; stroke-width: 1.8; fill: none; }
+    html.dark .gcp1 .t-head  { fill: rgb(var(--color-neutral-100)); }
+    html.dark .gcp1 .t-lbl   { fill: rgb(var(--color-neutral-100)); }
+    html.dark .gcp1 .t-sub   { fill: rgb(var(--color-neutral-400)); }
+    html.dark .gcp1 .t-g     { fill: #34d399; }
+    html.dark .gcp1 .t-a     { fill: #fbbf24; }
+    html.dark .gcp1 .c-panel { fill: rgba(var(--color-neutral-800), 0.35); stroke: rgb(var(--color-neutral-600)); }
+    html.dark .gcp1 .c-blue   { fill: rgba(59, 130, 246, 0.22); stroke: #60a5fa; }
+    html.dark .gcp1 .c-green  { fill: rgba(16, 185, 129, 0.22); stroke: #34d399; }
+    html.dark .gcp1 .c-violet { fill: rgba(139, 92, 246, 0.24); stroke: #a78bfa; }
+    html.dark .gcp1 .c-amber  { fill: rgba(245, 158, 11, 0.22); stroke: #fbbf24; }
+    html.dark .gcp1 .c-red    { fill: rgba(239, 68, 68, 0.22);  stroke: #f87171; }
+    html.dark .gcp1 .c-muted  { fill: rgba(var(--color-neutral-700), 0.5); stroke: rgb(var(--color-neutral-500)); }
+    html.dark .gcp1 .line-n   { stroke: rgb(var(--color-neutral-400)); }
+    html.dark .gcp1 .line-g   { stroke: #34d399; }
+    html.dark .gcp1 .line-a   { stroke: #fbbf24; }
+    html.dark .gcp1 .line-v   { stroke: #a78bfa; }
+  </style>
+  <defs>
+    <marker id="gcp1-arr-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="rgb(var(--color-neutral-400))"/></marker>
+    <marker id="gcp1-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#10b981"/></marker>
+    <marker id="gcp1-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#f59e0b"/></marker>
+    <marker id="gcp1-arr-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#8b5cf6"/></marker>
+  </defs>
+  <g class="gcp1">
+    <rect x="14" y="16" width="184" height="312" rx="10" class="c-panel"/>
+    <text x="106" y="40" text-anchor="middle" class="t-head">客户端环境</text>
+    <text x="106" y="57" text-anchor="middle" class="t-sub">Linux Desktop</text>
+    <rect x="28" y="82" width="156" height="54" rx="6" class="c-muted"/>
+    <text x="106" y="106" text-anchor="middle" class="t-lbl">应用程序 / 浏览器</text>
+    <text x="106" y="124" text-anchor="middle" class="t-sub">常规网络请求</text>
+    <line x1="106" y1="136" x2="106" y2="188" class="line-n" marker-end="url(#gcp1-arr-n)"/>
+    <text x="114" y="167" class="t-sub">全局接管</text>
+    <rect x="28" y="192" width="156" height="60" rx="6" class="c-blue"/>
+    <text x="106" y="218" text-anchor="middle" class="t-lbl">Mihomo 内核</text>
+    <text x="106" y="238" text-anchor="middle" class="t-sub">TUN 模式 + 双栈分流</text>
+    <rect x="234" y="216" width="166" height="90" rx="8" class="c-amber"/>
+    <text x="317" y="242" text-anchor="middle" class="t-head">Cloudflare CDN</text>
+    <text x="317" y="264" text-anchor="middle" class="t-sub">公共网络边界</text>
+    <text x="317" y="284" text-anchor="middle" class="t-sub">WAF + 反向代理隐藏源站</text>
+    <rect x="506" y="16" width="300" height="312" rx="10" class="c-panel"/>
+    <text x="656" y="40" text-anchor="middle" class="t-head">GCP 基础设施</text>
+    <text x="656" y="57" text-anchor="middle" class="t-sub">us-west1-b / Standard Tier (e2-micro)</text>
+    <rect x="520" y="76" width="68" height="232" rx="6" class="c-red"/>
+    <text x="554" y="170" text-anchor="middle" class="t-lbl">GCP</text>
+    <text x="554" y="190" text-anchor="middle" class="t-lbl">虚拟</text>
+    <text x="554" y="210" text-anchor="middle" class="t-lbl">防火墙</text>
+    <text x="554" y="234" text-anchor="middle" class="t-sub">最小权限</text>
+    <rect x="622" y="84" width="170" height="72" rx="6" class="c-green"/>
+    <text x="707" y="110" text-anchor="middle" class="t-lbl">Xray 核心</text>
+    <text x="707" y="130" text-anchor="middle" class="t-sub">TCP:443 Reality 直连</text>
+    <text x="707" y="146" text-anchor="middle" class="t-sub">VLESS + Vision 流控</text>
+    <rect x="622" y="224" width="170" height="72" rx="6" class="c-violet"/>
+    <text x="707" y="250" text-anchor="middle" class="t-lbl">3x-ui 面板</text>
+    <text x="707" y="270" text-anchor="middle" class="t-sub">TCP:8443 + 源站证书</text>
+    <text x="707" y="286" text-anchor="middle" class="t-sub">Debian + Zram</text>
+    <path d="M184,208 L216,208 L216,120 L516,120" class="line-g" marker-end="url(#gcp1-arr-g)"/>
+    <text x="364" y="109" text-anchor="middle" class="t-g">业务流量：直连 TCP:443 / Vision 流控</text>
+    <line x1="588" y1="120" x2="618" y2="120" class="line-g" marker-end="url(#gcp1-arr-g)"/>
+    <text x="603" y="109" text-anchor="middle" class="t-sub">443</text>
+    <path d="M184,236 L216,236 L216,260 L230,260" class="line-a" marker-end="url(#gcp1-arr-a)"/>
+    <text x="317" y="205" text-anchor="middle" class="t-a">管理流量：panel.example.com</text>
+    <line x1="400" y1="260" x2="516" y2="260" class="line-a" marker-end="url(#gcp1-arr-a)"/>
+    <text x="458" y="249" text-anchor="middle" class="t-a">安全回源</text>
+    <text x="458" y="278" text-anchor="middle" class="t-sub">仅放行 CF 网段</text>
+    <line x1="588" y1="260" x2="618" y2="260" class="line-v" marker-end="url(#gcp1-arr-v)"/>
+    <text x="603" y="249" text-anchor="middle" class="t-sub">8443</text>
+  </g>
+</svg>
+</figure>
 
 ---
 
