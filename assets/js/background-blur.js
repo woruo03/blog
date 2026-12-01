@@ -28,6 +28,9 @@
                     "(animation-timeline: scroll()) and (animation-range: 0% 100%)",
                 ),
         );
+        const reducedMotionMq =
+            window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)");
 
         function setBackgroundBlur(
             targetId,
@@ -44,12 +47,13 @@
                 Number.isFinite(scrollDivisor) && scrollDivisor > 0
                     ? scrollDivisor
                     : 300;
+            const reduced = Boolean(reducedMotionMq?.matches);
             registeredConfigs.set(targetId, {
                 scrollDivisor: safeDivisor,
                 isMenuBlur: Boolean(isMenuBlur),
             });
 
-            const stateKey = `${safeDivisor}|${Boolean(disableBlur)}|${Boolean(isMenuBlur)}`;
+            const stateKey = `${safeDivisor}|${Boolean(disableBlur)}|${Boolean(isMenuBlur)}|${reduced}`;
             const prev = activeHandlers.get(targetId);
             if (prev && prev.key === stateKey) return;
 
@@ -70,7 +74,7 @@
             }
             blurElement.setAttribute("role", "presentation");
 
-            if (isMenuBlur && supportsScrollTimeline) {
+            if (isMenuBlur && (supportsScrollTimeline || reduced)) {
                 if (blurElement.style.opacity !== "") {
                     blurElement.style.opacity = "";
                 }
@@ -135,6 +139,22 @@
                 readInitialDisableBlur(),
                 targetId === "menu-blur",
             );
+        }
+
+        if (reducedMotionMq?.addEventListener) {
+            reducedMotionMq.addEventListener("change", () => {
+                const disabled = readInitialDisableBlur();
+                registeredConfigs.forEach((cfg, targetId) => {
+                    if (cfg.isMenuBlur) {
+                        setBackgroundBlur(
+                            targetId,
+                            cfg.scrollDivisor,
+                            disabled,
+                            true,
+                        );
+                    }
+                });
+            });
         }
 
         window.setBackgroundBlur = setBackgroundBlur;

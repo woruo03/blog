@@ -11,12 +11,9 @@
         return;
     }
 
-    if (
+    const reducedMotionMq =
         window.matchMedia &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-        return;
-    }
+        window.matchMedia("(prefers-reduced-motion: reduce)");
 
     function init() {
         const bar = document.getElementById("reading-progress");
@@ -24,9 +21,11 @@
 
         let rafId = null;
         let lastRatio = -1;
+        let active = false;
 
         function updateReadingProgress() {
             rafId = null;
+            if (!active) return;
             const scrollable =
                 document.documentElement.scrollHeight - window.innerHeight;
             const ratio =
@@ -45,14 +44,43 @@
             rafId = window.requestAnimationFrame(updateReadingProgress);
         }
 
-        window.addEventListener("scroll", requestUpdate, { passive: true });
-        window.addEventListener("resize", requestUpdate, { passive: true });
-        if (document.readyState !== "complete") {
-            window.addEventListener("load", updateReadingProgress, {
-                once: true,
+        function enable() {
+            if (active) return;
+            active = true;
+            window.addEventListener("scroll", requestUpdate, { passive: true });
+            window.addEventListener("resize", requestUpdate, { passive: true });
+            if (document.readyState !== "complete") {
+                window.addEventListener("load", updateReadingProgress, {
+                    once: true,
+                });
+            }
+            requestUpdate();
+        }
+
+        function disable() {
+            if (!active) return;
+            active = false;
+            window.removeEventListener("scroll", requestUpdate);
+            window.removeEventListener("resize", requestUpdate);
+            window.removeEventListener("load", updateReadingProgress);
+            if (rafId !== null) {
+                window.cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            lastRatio = -1;
+            bar.style.transform = "scaleX(0)";
+        }
+
+        if (!reducedMotionMq?.matches) {
+            enable();
+        }
+
+        if (reducedMotionMq?.addEventListener) {
+            reducedMotionMq.addEventListener("change", (event) => {
+                if (event.matches) disable();
+                else enable();
             });
         }
-        requestUpdate();
     }
 
     if (document.readyState === "loading") {

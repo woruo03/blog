@@ -1,0 +1,256 @@
+/* ============================================================
+   全局动效设计令牌、磨砂/遮罩表面变量、共享过渡原语 (.t-tt / .t-icon-swap / .t-acc-chevron) 与视图过渡
+   加载顺序：必须作为 assets/css/custom/* 首个模块引入
+   ============================================================ */
+
+:root {
+    /* 1. Durations（时长标尺） */
+    --duration-micro: 80ms;  /* tooltip 延迟、减弱动效淡入、微延迟 */
+    --duration-press: 140ms; /* 按钮 :active 按压反馈 */
+    --duration-quick: 150ms; /* 弹窗/菜单关闭、悬停变色、tooltip 淡入 */
+    --duration-fast: 250ms;  /* 弹窗/菜单展开、滑块标签、页间淡变 */
+
+    /* 2. Easings（统一自定义缓动曲线） */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);          /* UI 进退与按压默认强减速 */
+    --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);   /* 下拉菜单/弹窗/手风琴/滑块标签 */
+    --ease-in-out-soft: ease-in-out;                     /* 图标模糊交叉淡变 */
+    --ease-hover: ease;                                  /* 颜色/边框/不透明度悬停过渡 */
+    --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);    /* 开关滑块轻过冲 */
+    --ease-bounce-strong: cubic-bezier(0.34, 1.96, 0.64, 1); /* 克制的点赞弹跳 */
+
+    /* 3. Distances / Scales / Blur */
+    --distance-small: 6px;
+    --distance-base: 8px;
+    --scale-press: 0.97;   /* 按钮 :active 按压 */
+    --scale-large: 0.96;   /* 居中弹窗 */
+    --scale-medium: 0.97;  /* 锚定下拉/浮层/提示气泡 */
+    --scale-small: 0.98;   /* tooltip / 次级按压 */
+    --scale-tiny: 0.99;    /* 下拉关闭收尾 */
+    --blur-small: 2px;
+
+    /* 4. 焦点环与共享浮层表面/遮罩令牌（亮色） */
+    --bf-focus-ring: rgb(var(--color-primary-500));
+    --bf-surface-bg: rgba(255, 255, 255, 0.98);
+    --bf-surface-border: rgba(var(--color-neutral-200), 0.9);
+    --bf-surface-blur: blur(20px) saturate(1.8);
+    --bf-scrim-bg: rgba(var(--color-neutral-900), 0.2);
+    --bf-scrim-blur: blur(6px);
+
+    /* 5. 共享组件原语令牌 */
+    --tt-bg: rgba(var(--color-neutral), 0.97);
+    --tt-fg: rgb(var(--color-neutral-800));
+    --tt-border: rgba(var(--color-neutral-300), 0.9);
+    --tt-shadow:
+        0 2px 6px rgba(15, 23, 42, 0.08),
+        0 8px 24px rgba(15, 23, 42, 0.08);
+
+    --icon-swap-dur: 220ms;
+    --icon-swap-blur: var(--blur-small);
+    --icon-swap-start-scale: 0.6;
+    --icon-swap-ease: var(--ease-in-out-soft);
+
+    --acc-expand: 220ms;
+    --acc-collapse: 180ms;
+    --acc-chevron: 220ms;
+    --acc-ease: var(--ease-smooth-out);
+}
+
+html.dark {
+    --bf-focus-ring: rgb(var(--color-primary-400));
+    --bf-surface-bg: rgba(30, 41, 59, 0.98);
+    --bf-surface-border: rgba(var(--color-neutral-700), 0.72);
+    --bf-scrim-bg: rgba(var(--color-neutral-900), 0.42);
+    --tt-bg: rgba(var(--color-neutral-900), 0.97);
+    --tt-fg: rgb(var(--color-neutral-100));
+    --tt-border: rgba(var(--color-neutral-700), 0.9);
+    --tt-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.35),
+        0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+html[data-disable-blur="true"] {
+    --bf-surface-bg: rgb(255, 255, 255);
+    --bf-surface-blur: none;
+    --bf-scrim-bg: rgba(var(--color-neutral-900), 0.26);
+    --bf-scrim-blur: none;
+}
+
+html.dark[data-disable-blur="true"] {
+    --bf-surface-bg: rgb(30, 41, 59);
+    --bf-scrim-bg: rgba(var(--color-neutral-900), 0.52);
+}
+
+/* ============================================================
+   共享过渡原语 1：旅行提示气泡 (.t-tt / 17-tooltip)
+   ============================================================ */
+
+.t-tt-group {
+    position: relative;
+}
+
+.t-tt {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 60;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0;
+    overflow: hidden;
+    translate: var(--tt-x, 0px) var(--tt-y, 0px);
+    scale: var(--scale-small);
+    transform-origin: 50% 100%;
+    padding: 0.3125rem 0.625rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--tt-border);
+    background: var(--tt-bg);
+    color: var(--tt-fg);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: var(--tt-shadow);
+    opacity: 0;
+    pointer-events: none;
+    user-select: none;
+    transition:
+        opacity 50ms var(--ease-out),
+        scale 50ms var(--ease-out),
+        translate 160ms var(--ease-smooth-out),
+        width 160ms var(--ease-smooth-out);
+}
+
+.t-tt-group[data-tt-placement="bottom"] > .t-tt {
+    top: calc(100% + 8px);
+    bottom: auto;
+    transform-origin: 50% 0%;
+}
+
+.t-tt[data-show="true"] {
+    opacity: 1;
+    scale: 1;
+    transition:
+        opacity var(--duration-quick) var(--ease-out) var(--duration-micro),
+        scale var(--duration-quick) var(--ease-out) var(--duration-micro),
+        translate 160ms var(--ease-smooth-out),
+        width 160ms var(--ease-smooth-out);
+}
+
+.t-tt-text {
+    display: inline-block;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+/* ============================================================
+   共享过渡原语 2：图标模糊交叉切换 (.t-icon-swap / 09-icon-swap)
+   ============================================================ */
+
+.t-icon-swap {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+}
+
+.t-icon-swap .t-icon {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+        opacity var(--icon-swap-dur) var(--icon-swap-ease),
+        filter var(--icon-swap-dur) var(--icon-swap-ease),
+        transform var(--icon-swap-dur) var(--icon-swap-ease);
+}
+
+.t-icon-swap[data-state="a"] .t-icon[data-icon="a"],
+.t-icon-swap[data-state="b"] .t-icon[data-icon="b"] {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+}
+
+.t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
+.t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
+    opacity: 0;
+    filter: blur(var(--icon-swap-blur));
+    transform: scale(var(--icon-swap-start-scale));
+}
+
+/* ============================================================
+   共享过渡原语 3：手风琴翻转箭标 (.t-acc-chevron / 21-accordion)
+   ============================================================ */
+
+.t-acc-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transform: scaleY(1);
+    transform-origin: center;
+    transition: transform var(--acc-chevron) var(--acc-ease);
+}
+
+.t-acc-chevron path {
+    vector-effect: non-scaling-stroke;
+}
+
+/* ============================================================
+   高对比度、跨文档/同文档视图过渡与减弱动效
+   ============================================================ */
+
+@media (forced-colors: active) {
+    :root,
+    html.dark {
+        --bf-focus-ring: Highlight;
+    }
+
+    .t-tt {
+        border: 1px solid CanvasText;
+        background: Canvas;
+        color: CanvasText;
+        box-shadow: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition {
+        navigation: auto;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation-duration: 180ms;
+        animation-timing-function: var(--ease-out);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    @view-transition {
+        navigation: none;
+    }
+
+    .t-tt {
+        transition: none !important;
+        scale: 1;
+    }
+
+    .t-icon-swap .t-icon,
+    .t-acc-chevron {
+        transition: none !important;
+    }
+
+    .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
+    .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
+        filter: none;
+        transform: none;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+}

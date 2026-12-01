@@ -18,7 +18,11 @@
   <button
     id="{{ $prefix }}a11y-toggle"
     aria-label="{{ i18n "a11y.open_panel" }}"
+    {{- if $isDesktopPopover }}
+    data-tooltip="{{ i18n "a11y.title" }}"
+    {{- else }}
     title="{{ i18n "a11y.title" }}"
+    {{- end }}
     aria-haspopup="dialog"
     aria-expanded="false"
     aria-controls="{{ $prefix }}a11y-panel"
@@ -26,7 +30,7 @@
     popovertarget="{{ $prefix }}a11y-panel"
     {{- end }}
     type="button"
-    class="{{ if not $isDesktopPopover }}bf-mobile-menu-icon {{ end }}flex items-center justify-center bf-icon-color-hover">
+    class="{{ if $isDesktopPopover }}bf-header-icon-btn t-tt-trigger{{ else }}bf-mobile-menu-icon flex items-center justify-center{{ end }} bf-icon-color-hover">
     {{ partial "icon.html" "settings" }}
   </button>
   {{- end -}}
@@ -56,7 +60,7 @@
           popovertarget="{{ $prefix }}a11y-panel"
           popovertargetaction="hide"
           {{- end }}
-          class="h-10 w-10 rounded-xl flex items-center justify-center cursor-pointer select-none bf-icon-color-hover border bf-border-color bf-border-color-hover bg-neutral-50 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200"
+          class="bf-a11y-close h-10 w-10 rounded-xl flex items-center justify-center cursor-pointer select-none bf-icon-color-hover border bf-border-color bf-border-color-hover bg-neutral-50 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200"
           aria-label="{{ i18n "a11y.close_panel" }}"
           title="{{ i18n "a11y.close_panel" }}">
           {{ partial "icon.html" "xmark" }}
@@ -84,6 +88,7 @@
                 {{ i18n "a11y.hero_banner" }}
               </legend>
               <div class="bf-settings-segment">
+                <span class="bf-settings-segment-pill" aria-hidden="true"></span>
                 {{- range slice
                   (dict "val" "off" "label" (i18n "a11y.hero_banner_off") "checked" true)
                   (dict "val" "basic" "label" (i18n "a11y.hero_banner_basic") "checked" false)
@@ -91,7 +96,7 @@
                 -}}
                   <label class="bf-settings-segment-option" for="{{ $prefix }}hero-banner-{{ .val }}">
                     <input type="radio" id="{{ $prefix }}hero-banner-{{ .val }}" name="{{ $prefix }}hero-banner" value="{{ .val }}"{{ if .checked }} checked{{ end }}>
-                    <span>{{ .label }}</span>
+                    <span class="bf-settings-segment-label">{{ .label }}</span>
                   </label>
                 {{- end -}}
               </div>
@@ -119,6 +124,12 @@
           <button id="{{ $prefix }}a11y-reset" type="button" class="bf-settings-reset">
             {{ i18n "a11y.reset" }}
           </button>
+          <span
+            id="{{ $prefix }}a11y-status"
+            class="sr-only"
+            role="status"
+            aria-live="polite"
+            data-reset-status="{{ i18n "a11y.reset_done" | default "已恢复默认设置" }}"></span>
         </div>
       </div>
     </div>

@@ -1,0 +1,663 @@
+/* ============================================================
+   原生 <dialog> 搜索弹窗：顶部光学锚定、首项零遮挡、磨砂表面与非对称顶层动效
+   消费 motion-tokens.css 共享表面/幕布/动效令牌
+   ============================================================ */
+
+dialog.bf-search-dialog {
+    --search-open-dur: 220ms;
+    --search-close-dur: var(--duration-quick);
+
+    position: fixed;
+    margin: clamp(3rem, 11dvh, 7.5rem) auto auto;
+    padding: 0;
+    inline-size: min(40rem, calc(100vw - 2rem));
+    inline-size: min(40rem, calc(100dvw - 2rem));
+    max-inline-size: none;
+    max-block-size: min(76vh, 38rem);
+    max-block-size: min(76dvh, 38rem);
+    overflow: hidden;
+    border-radius: 1rem;
+    border: 1px solid var(--bf-surface-border);
+    background-color: var(--bf-surface-bg);
+    color: rgb(var(--color-neutral-900));
+    backdrop-filter: var(--bf-surface-blur);
+    -webkit-backdrop-filter: var(--bf-surface-blur);
+    box-shadow:
+        0 0 0 1px rgba(15, 23, 42, 0.05),
+        0 24px 56px -12px rgba(15, 23, 42, 0.28);
+    transform-origin: center;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: var(--search-close-dur);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-behavior: allow-discrete;
+}
+
+dialog.bf-search-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.bf-search-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+html.dark dialog.bf-search-dialog {
+    color: rgb(var(--color-neutral-100));
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 26px 64px -12px rgba(0, 0, 0, 0.62);
+}
+
+dialog.bf-search-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: transparent;
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+    transition-property: background-color, backdrop-filter, -webkit-backdrop-filter, display, overlay;
+    transition-duration: var(--search-close-dur);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-behavior: allow-discrete;
+}
+
+dialog.bf-search-dialog:modal:where(:not([data-closing]))::backdrop {
+    background-color: var(--bf-scrim-bg);
+    backdrop-filter: var(--bf-scrim-blur);
+    -webkit-backdrop-filter: var(--bf-scrim-blur);
+    transition-duration: var(--search-open-dur);
+}
+
+@starting-style {
+    dialog.bf-search-dialog:modal:where(:not([data-closing]))::backdrop {
+        background-color: transparent;
+        backdrop-filter: blur(0px);
+        -webkit-backdrop-filter: blur(0px);
+    }
+}
+
+dialog.bf-search-dialog[open]:where(:not([data-closing])) {
+    opacity: 1;
+    transition-duration: var(--search-open-dur);
+}
+
+@starting-style {
+    dialog.bf-search-dialog[open]:where(:not([data-closing])) {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog.bf-search-dialog {
+        transform: translateY(-4px) scale(var(--scale-large));
+    }
+
+    dialog.bf-search-dialog[open]:where(:not([data-closing])) {
+        transform: translateY(0) scale(1);
+    }
+
+    @starting-style {
+        dialog.bf-search-dialog[open]:where(:not([data-closing])) {
+            transform: translateY(-6px) scale(var(--scale-large));
+        }
+    }
+}
+
+/* 键盘快捷键（Ctrl+K / /）触发时零延迟瞬开（Emil Design Engineering） */
+dialog.bf-search-dialog[data-instant],
+dialog.bf-search-dialog[data-instant]::backdrop {
+    transition-duration: 0ms !important;
+}
+
+@media (max-width: 639px) {
+    dialog.bf-search-dialog {
+        margin-block-start: max(0.75rem, env(safe-area-inset-top, 0px));
+        inline-size: calc(100vw - 1.5rem);
+        inline-size: calc(100dvw - 1.5rem);
+        max-block-size: calc(100vh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+        max-block-size: calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    }
+}
+
+/* 1. 内部三段 Flex 骨架 */
+.bf-search-modal {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    inline-size: 100%;
+}
+
+/* 2. 搜索输入栏：清除 @tailwindcss/forms 注入边框与蓝环，以图标和底线柔和传达焦点 */
+.bf-search-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.625rem 0.375rem 1rem;
+    border-bottom: 1px solid rgba(var(--color-neutral-200), 0.9);
+    transition: border-color var(--duration-quick) var(--ease-hover);
+}
+
+html.dark .bf-search-header {
+    border-bottom-color: rgba(var(--color-neutral-700), 0.78);
+}
+
+.bf-search-header:focus-within {
+    border-bottom-color: rgba(var(--color-primary-500), 0.55);
+}
+
+html.dark .bf-search-header:focus-within {
+    border-bottom-color: rgba(var(--color-primary-400), 0.5);
+}
+
+.bf-search-form {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    margin: 0;
+}
+
+.bf-search-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    color: rgb(var(--color-neutral-400));
+    transition: color var(--duration-quick) var(--ease-hover);
+}
+
+.bf-search-header:focus-within .bf-search-icon {
+    color: rgb(var(--color-primary-600));
+}
+
+html.dark .bf-search-header:focus-within .bf-search-icon {
+    color: rgb(var(--color-primary-400));
+}
+
+/* 显式覆写 @tailwindcss/forms 的 [type="search"] 默认灰框、padding 与聚焦蓝框 */
+#search-query.bf-search-input,
+#search-query.bf-search-input:focus {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    block-size: 2.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    box-shadow: none;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+#search-query.bf-search-input::placeholder {
+    color: rgb(var(--color-neutral-400));
+    opacity: 1;
+}
+
+html.dark #search-query.bf-search-input::placeholder {
+    color: rgb(var(--color-neutral-500));
+}
+
+.bf-search-clear {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 1.75rem;
+    padding: 0.1875rem 0.5625rem;
+    border-radius: 0.4375rem;
+    border: 1px solid rgba(var(--color-neutral-300), 0.85);
+    background-color: rgba(var(--color-neutral-100), 0.8);
+    color: rgb(var(--color-neutral-600));
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
+    cursor: pointer;
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        border-color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+.bf-search-clear[hidden] {
+    display: none;
+}
+
+html.dark .bf-search-clear {
+    border-color: rgba(var(--color-neutral-700), 0.9);
+    background-color: rgba(var(--color-neutral-800), 0.85);
+    color: rgb(var(--color-neutral-300));
+}
+
+.bf-search-close {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border-radius: 0.5rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: rgb(var(--color-neutral-500));
+    font-size: 0.9375rem;
+    cursor: pointer;
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover),
+        border-color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+html.dark .bf-search-close {
+    color: rgb(var(--color-neutral-400));
+}
+
+@media (pointer: coarse) {
+    .bf-search-clear {
+        min-block-size: 2.25rem;
+        padding-inline: 0.6875rem;
+    }
+
+    .bf-search-close {
+        inline-size: 2.5rem;
+        block-size: 2.5rem;
+        border-radius: 0.625rem;
+    }
+}
+
+/* 3. 结果列表滚动区：上下对称留白 + scroll-padding-block 彻底杜绝首/末项裁切 */
+.bf-search-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.625rem 0.75rem 0.75rem;
+    scroll-padding-block: 0.625rem;
+    --scrollbar-track: transparent;
+    --scrollbar-thumb: rgba(var(--color-neutral-400), 0.38);
+    --scrollbar-thumb-radius: 9999px;
+    --scrollbar-track-radius: 9999px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+html.dark .bf-search-body {
+    --scrollbar-thumb: rgba(var(--color-neutral-500), 0.42);
+}
+
+.bf-search-body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.bf-search-body::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+}
+
+.bf-search-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.bf-search-results[hidden] {
+    display: none;
+}
+
+.bf-search-results > li {
+    margin: 0;
+    padding: 0;
+}
+
+.bf-search-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6875rem 0.875rem;
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    background-color: rgba(var(--color-neutral-500), 0.045);
+    color: inherit;
+    text-decoration: none;
+    transition:
+        background-color var(--duration-quick) var(--ease-hover),
+        border-color var(--duration-quick) var(--ease-hover),
+        color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+html.dark .bf-search-item {
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+.bf-search-item[aria-selected="true"] {
+    background-color: rgba(var(--color-primary-500), 0.1);
+    border-color: rgba(var(--color-primary-500), 0.38);
+}
+
+html.dark .bf-search-item[aria-selected="true"] {
+    background-color: rgba(var(--color-primary-400), 0.14);
+    border-color: rgba(var(--color-primary-400), 0.42);
+}
+
+.bf-search-item-main {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.bf-search-item-title-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.bf-search-item-title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: rgb(var(--color-neutral-900));
+    overflow-wrap: break-word;
+    transition: color var(--duration-quick) var(--ease-hover);
+}
+
+html.dark .bf-search-item-title {
+    color: rgb(var(--color-neutral-100));
+}
+
+.bf-search-item[aria-selected="true"] .bf-search-item-title {
+    color: rgb(var(--color-primary-700));
+}
+
+html.dark .bf-search-item[aria-selected="true"] .bf-search-item-title {
+    color: rgb(var(--color-primary-300));
+}
+
+.bf-search-item-external {
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: rgb(var(--color-neutral-400));
+    overflow-wrap: anywhere;
+}
+
+.bf-search-item-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: rgb(var(--color-neutral-500));
+}
+
+html.dark .bf-search-item-meta {
+    color: rgb(var(--color-neutral-400));
+}
+
+.bf-search-item-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.0625rem 0.4375rem;
+    border-radius: 0.375rem;
+    background-color: rgba(var(--color-neutral-500), 0.12);
+    color: rgb(var(--color-neutral-700));
+    font-weight: 500;
+}
+
+html.dark .bf-search-item-badge {
+    background-color: rgba(var(--color-neutral-400), 0.14);
+    color: rgb(var(--color-neutral-300));
+}
+
+.bf-search-item[aria-selected="true"] .bf-search-item-badge {
+    background-color: rgba(var(--color-primary-500), 0.14);
+    color: rgb(var(--color-primary-700));
+}
+
+html.dark .bf-search-item[aria-selected="true"] .bf-search-item-badge {
+    background-color: rgba(var(--color-primary-400), 0.18);
+    color: rgb(var(--color-primary-300));
+}
+
+.bf-search-item-dot {
+    color: rgb(var(--color-primary-500));
+    opacity: 0.75;
+}
+
+.bf-search-item-date {
+    font-variant-numeric: tabular-nums;
+}
+
+.bf-search-item-summary {
+    margin: 0.125rem 0 0;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: rgb(var(--color-neutral-600));
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+html.dark .bf-search-item-summary {
+    color: rgb(var(--color-neutral-400));
+}
+
+.bf-search-item-arrow {
+    flex: 0 0 auto;
+    font-size: 0.875rem;
+    color: rgb(var(--color-neutral-400));
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-quick) var(--ease-out);
+}
+
+.bf-search-item[aria-selected="true"] .bf-search-item-arrow {
+    color: rgb(var(--color-primary-600));
+}
+
+html.dark .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
+    color: rgb(var(--color-primary-400));
+}
+
+/* 4. 空状态 / 无结果状态 */
+.bf-search-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 2.25rem 1rem;
+    text-align: center;
+    color: rgb(var(--color-neutral-500));
+}
+
+.bf-search-empty[hidden] {
+    display: none;
+}
+
+html.dark .bf-search-empty {
+    color: rgb(var(--color-neutral-400));
+}
+
+.bf-search-empty-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    border-radius: 0.75rem;
+    background-color: rgba(var(--color-neutral-500), 0.08);
+    font-size: 1.0625rem;
+    opacity: 0.8;
+}
+
+.bf-search-empty-text {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    max-inline-size: 24rem;
+}
+
+/* 5. 底部状态与桌面快捷键提示栏（自然承接列表滚动下沿） */
+.bf-search-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-block-size: 2.25rem;
+    padding: 0.4375rem 1rem;
+    border-top: 1px solid rgba(var(--color-neutral-200), 0.85);
+    background-color: rgba(var(--color-neutral-50), 0.6);
+    font-size: 0.75rem;
+    color: rgb(var(--color-neutral-500));
+}
+
+html.dark .bf-search-footer {
+    border-top-color: rgba(var(--color-neutral-700), 0.7);
+    background-color: rgba(15, 23, 42, 0.28);
+    color: rgb(var(--color-neutral-400));
+}
+
+.bf-search-status {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bf-search-hints {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.875rem;
+    flex-shrink: 0;
+}
+
+.bf-search-hint-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.bf-search-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.25rem;
+    block-size: 1.25rem;
+    padding-inline: 0.3125rem;
+    border-radius: 0.3125rem;
+    border: 1px solid rgba(var(--color-neutral-300), 0.9);
+    background-color: rgba(var(--color-neutral), 0.9);
+    font-family: inherit;
+    font-size: 0.6875rem;
+    line-height: 1;
+    color: rgb(var(--color-neutral-600));
+}
+
+html.dark .bf-search-kbd {
+    border-color: rgba(var(--color-neutral-700), 0.95);
+    background-color: rgba(var(--color-neutral-800), 0.95);
+    color: rgb(var(--color-neutral-300));
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+    .bf-search-hints {
+        display: none;
+    }
+
+    .bf-search-footer:has(.bf-search-status:empty) {
+        display: none;
+    }
+}
+
+/* 6. 细指针悬停门控、按压微反馈与键盘焦点管理 */
+@media (hover: hover) and (pointer: fine) {
+    .bf-search-clear:hover {
+        color: rgb(var(--color-primary-600));
+        border-color: rgba(var(--color-primary-500), 0.5);
+        background-color: rgba(var(--color-primary-500), 0.08);
+    }
+
+    html.dark .bf-search-clear:hover {
+        color: rgb(var(--color-primary-400));
+        border-color: rgba(var(--color-primary-400), 0.5);
+        background-color: rgba(var(--color-primary-400), 0.12);
+    }
+
+    .bf-search-close:hover {
+        background-color: rgba(var(--color-neutral-500), 0.12);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
+        transform: translateX(2px);
+    }
+
+    [dir="rtl"] .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
+        transform: translateX(-2px);
+    }
+
+    .bf-search-clear:active,
+    .bf-search-close:active {
+        transform: scale(var(--scale-press));
+    }
+
+    .bf-search-item:active {
+        transform: scale(0.99);
+    }
+}
+
+:is(.bf-search-clear, .bf-search-close, .bf-search-item):focus:not(:focus-visible) {
+    outline: none;
+    box-shadow: none;
+}
+
+/* 7. 减弱动效与高对比度强制配色兜底 */
+@media (prefers-reduced-motion: reduce) {
+    dialog.bf-search-dialog {
+        --search-open-dur: var(--duration-micro);
+        --search-close-dur: var(--duration-micro);
+    }
+
+    dialog.bf-search-dialog::backdrop,
+    dialog.bf-search-dialog:modal:where(:not([data-closing]))::backdrop {
+        transition-property: background-color, display, overlay;
+        transition-duration: var(--duration-micro);
+    }
+
+    .bf-search-item,
+    .bf-search-item-arrow,
+    .bf-search-clear,
+    .bf-search-close {
+        transition: color var(--duration-micro) ease, background-color var(--duration-micro) ease, border-color var(--duration-micro) ease;
+    }
+}
+
+@media (forced-colors: active) {
+    dialog.bf-search-dialog {
+        border: 1px solid CanvasText;
+    }
+
+    .bf-search-item[aria-selected="true"] {
+        border: 1px solid Highlight;
+    }
+}

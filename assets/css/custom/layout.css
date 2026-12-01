@@ -2,18 +2,18 @@
    全局宽屏容器、正文阅读布局、专注模式 (ZenMode) 与零重排阅读进度条
    ============================================================ */
 
-/* 0. 根级原生 UI 配色同步（保留打印样式 light only）与固定顶栏焦点防遮挡 (WCAG 2.4.11) */
+/* 0. 固定顶栏焦点防遮挡 (WCAG 2.4.11) 与暗色模式打印白底修复 */
 :root {
     scroll-padding-top: 5rem;
 }
 
-@media screen {
-    :root {
-        color-scheme: light;
-    }
+#main-content {
+    scroll-margin-top: 0;
+}
 
-    :root.dark {
-        color-scheme: dark;
+@media print {
+    html.dark {
+        color-scheme: light only;
     }
 }
 
@@ -113,7 +113,109 @@ body.zen-mode-enable article footer {
     }
 }
 
-/* 5. 显式链接下划线（静态属性选择器驱动，替代动态注入 <style>） */
+@media (prefers-reduced-motion: reduce) {
+    #reading-progress {
+        display: none;
+    }
+}
+
+/* 5. 返回顶部按钮：清除 Tailwind v4 独立 translate 冲突、消除隐藏态热区陷阱与克制触感 */
+#scroll-to-top {
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    translate: none;
+    transform: translateY(var(--distance-base));
+    transition:
+        opacity var(--duration-quick) var(--ease-out),
+        transform var(--duration-quick) var(--ease-out),
+        visibility 0ms linear var(--duration-quick);
+}
+
+#scroll-to-top:not([data-visible="true"]) a {
+    pointer-events: none;
+}
+
+#scroll-to-top[data-visible="true"] {
+    pointer-events: auto;
+    visibility: visible;
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+        opacity var(--duration-fast) var(--ease-out),
+        transform var(--duration-fast) var(--ease-out),
+        visibility 0ms linear 0ms;
+}
+
+#scroll-to-top a {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    border: 1px solid var(--bf-surface-border);
+    background-color: var(--bf-surface-bg);
+    backdrop-filter: var(--bf-surface-blur);
+    -webkit-backdrop-filter: var(--bf-surface-blur);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        border-color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover),
+        box-shadow var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+html.dark #scroll-to-top a {
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    #scroll-to-top a:hover {
+        border-color: rgba(var(--color-primary-500), 0.75);
+        color: rgb(var(--color-primary-600));
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+    }
+
+    html.dark #scroll-to-top a:hover {
+        border-color: rgba(var(--color-primary-400), 0.75);
+        color: rgb(var(--color-primary-400));
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+    }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    #scroll-to-top a:hover {
+        transform: translateY(-1px);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #scroll-to-top a:active {
+        transform: scale(var(--scale-press));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #scroll-to-top {
+        transform: none;
+        transition:
+            opacity var(--duration-micro) var(--ease-hover),
+            visibility 0ms linear var(--duration-micro);
+    }
+
+    #scroll-to-top[data-visible="true"] {
+        transition:
+            opacity var(--duration-micro) var(--ease-hover),
+            visibility 0ms linear 0ms;
+    }
+
+    #scroll-to-top a {
+        transition:
+            color var(--duration-quick) var(--ease-hover),
+            border-color var(--duration-quick) var(--ease-hover),
+            background-color var(--duration-quick) var(--ease-hover);
+    }
+}
+
+/* 6. 显式链接下划线（静态属性选择器驱动，替代动态注入 <style>） */
 html[data-underline-links="true"] a {
     text-decoration: underline !important;
 }

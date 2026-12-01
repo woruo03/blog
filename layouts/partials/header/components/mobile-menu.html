@@ -1,5 +1,5 @@
 {{ $mobileMenuStyle := .Site.Params.header.mobileMenuStyle | default "fullscreen" }}
-<div class="mobile-header-row flex items-center h-14 gap-4">
+<div class="mobile-header-row flex items-center h-14 gap-1">
   {{ if hugo.IsMultilingual }}
     {{ partial "header/components/translations.html" . }}
   {{ end }}
@@ -10,9 +10,11 @@
       type="button"
       aria-label="{{ i18n "footer.dark_appearance" }}"
       title="{{ i18n "footer.dark_appearance" }}"
-      class="flex items-center justify-center text-neutral-900 hover:text-primary-600 dark:text-neutral-200 dark:hover:text-primary-400">
-      <div class="dark:hidden">{{ partial "icon.html" "moon" }}</div>
-      <div class="hidden dark:block">{{ partial "icon.html" "sun" }}</div>
+      class="bf-header-icon-btn bf-mobile-header-btn bf-icon-color-hover text-neutral-900 dark:text-neutral-200">
+      <span class="t-icon-swap bf-theme-swap" aria-hidden="true">
+        <span class="t-icon bf-theme-icon--moon">{{ partial "icon.html" "moon" }}</span>
+        <span class="t-icon bf-theme-icon--sun">{{ partial "icon.html" "sun" }}</span>
+      </span>
     </button>
   {{ end }}
 
@@ -21,7 +23,7 @@
       id="search-button-mobile"
       type="button"
       aria-label="{{ i18n "search.open_button_title" }}"
-      class="flex items-center justify-center bf-icon-color-hover"
+      class="bf-header-icon-btn bf-mobile-header-btn bf-icon-color-hover"
       title="{{ i18n "search.open_button_title" }}">
       {{ partial "icon.html" "search" }}
     </button>
@@ -36,9 +38,16 @@
       aria-expanded="false"
       aria-controls="mobile-menu-dialog"
       aria-label="{{ i18n "nav.main_menu" }}"
-      class="flex items-center justify-center cursor-pointer bf-icon-color-hover">
+      class="bf-header-icon-btn bf-mobile-header-btn bf-mobile-menu-trigger cursor-pointer bf-icon-color-hover">
       {{ partial "icon.html" "bars" }}
     </label>
+
+    {{ if eq $mobileMenuStyle "dropdown" }}
+      <label
+        for="mobile-menu-toggle"
+        class="bf-mobile-menu-scrim"
+        aria-hidden="true"></label>
+    {{ end }}
 
     <div
       id="mobile-menu-dialog"
@@ -46,9 +55,9 @@
       aria-modal="true"
       aria-label="{{ i18n "nav.main_menu" }}"
       {{ if ne $mobileMenuStyle "dropdown" }}style="scrollbar-gutter: stable;"{{ end }}
-      class="z-50 invisible overflow-y-auto opacity-0 transition-[opacity,visibility] duration-300 peer-checked:visible peer-checked:opacity-100
+      class="z-50 overflow-y-auto
       {{ if eq $mobileMenuStyle "dropdown" }}
-        mobile-menu-style-dropdown absolute rounded-2xl border border-neutral-200/80 bg-neutral/95 p-5 shadow-2xl shadow-neutral-900/20 dark:border-neutral-700/80 dark:bg-neutral-800/95
+        mobile-menu-style-dropdown absolute rounded-2xl border p-5 shadow-2xl shadow-neutral-900/20
       {{ else }}
         fixed inset-0 px-6 py-20 bg-neutral-50/97 dark:bg-neutral-900/99
       {{ end }}
@@ -59,7 +68,7 @@
         role="button"
         aria-expanded="false"
         aria-controls="mobile-menu-dialog"
-        class="{{ if eq $mobileMenuStyle "dropdown" }}bf-mobile-menu-close absolute h-10 w-10 rounded-xl{{ else }}fixed end-8 top-5 z-50 h-12 w-12 rounded-full{{ end }} flex items-center justify-center cursor-pointer select-none bf-icon-color-hover border bf-border-color bf-border-color-hover bg-neutral-50 dark:bg-neutral-900">
+        class="{{ if eq $mobileMenuStyle "dropdown" }}bf-mobile-menu-close absolute h-10 w-10 rounded-xl{{ else }}bf-mobile-menu-close fixed end-8 top-5 z-50 h-12 w-12 rounded-full{{ end }} flex items-center justify-center cursor-pointer select-none bf-icon-color-hover border bf-border-color bf-border-color-hover bg-neutral-50 dark:bg-neutral-900">
         <span class="sr-only">{{ i18n "nav.close_menu" }}</span>
         {{ partial "icon.html" "xmark" }}
       </label>

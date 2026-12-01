@@ -5,7 +5,7 @@
   {{ $pageTitle := replace (urlquery $.Title) "+" "%20" }}
   <section
     id="article-sharing"
-    class="flex flex-row flex-wrap justify-center gap-2 pt-4 text-xl print:hidden"
+    class="t-tt-group flex flex-row flex-wrap justify-center gap-2 pt-4 text-xl print:hidden"
     aria-label="{{ i18n "sharing.section_label" }}"
     data-share-url="{{ $.Permalink }}"
     data-share-title="{{ $.Title }}"
@@ -15,23 +15,38 @@
     <span class="bf-share-action bf-share-copy-wrap">
       <button
         type="button"
-        class="bf-share-btn inline-flex items-center justify-center rounded-lg p-2"
+        class="bf-share-btn t-tt-trigger inline-flex items-center justify-center rounded-lg p-2"
         command="--copy-link"
         commandfor="article-sharing"
-        title="{{ i18n "sharing.copy_link" }}"
+        data-tooltip="{{ i18n "sharing.copy_link" }}"
         aria-label="{{ i18n "sharing.copy_link" }}">
-        <span class="bf-share-icon-default" aria-hidden="true">{{ partial "icon.html" "link" }}</span>
-        <span class="bf-share-icon-copied" aria-hidden="true">{{ partial "icon.html" "check" }}</span>
+        <span class="t-icon-swap bf-share-icon-swap" data-state="a" aria-hidden="true">
+          <span class="t-icon bf-share-icon-default" data-icon="a">{{ partial "icon.html" "link" }}</span>
+          <span class="t-icon bf-share-icon-copied" data-icon="b">
+            <svg
+              class="bf-check-svg"
+              viewBox="0 0 16 16"
+              width="1em"
+              height="1em"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.85"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+              <path class="bf-check-path" d="M3.25 8.5L6.5 11.75L12.75 4.75" />
+            </svg>
+          </span>
+        </span>
       </button>
       <span class="bf-share-tip" role="status"></span>
     </span>
     <span class="bf-share-action" data-native-share-wrap hidden>
       <button
         type="button"
-        class="bf-share-btn inline-flex items-center justify-center rounded-lg p-2"
+        class="bf-share-btn t-tt-trigger inline-flex items-center justify-center rounded-lg p-2"
         command="--native-share"
         commandfor="article-sharing"
-        title="{{ i18n "sharing.native_share" }}"
+        data-tooltip="{{ i18n "sharing.native_share" }}"
         aria-label="{{ i18n "sharing.native_share" }}">
         <span aria-hidden="true">{{ partial "icon.html" "share" }}</span>
       </button>
@@ -41,13 +56,13 @@
       {{ with index $links . }}
         {{- $isMailto := strings.HasPrefix .url "mailto:" -}}
         <a
-          class="bf-share-btn inline-flex items-center justify-center rounded-lg p-2"
+          class="bf-share-btn t-tt-trigger inline-flex items-center justify-center rounded-lg p-2"
           {{- if not $isMailto }}
           target="_blank"
           rel="noopener noreferrer"
           {{- end }}
           href="{{ printf .url $pageURL $pageTitle | safeURL }}"
-          title="{{ i18n .title }}"
+          data-tooltip="{{ i18n .title }}"
           aria-label="{{ i18n .title }}">
           <span aria-hidden="true">{{ partial "icon.html" .icon }}</span>
         </a>

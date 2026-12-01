@@ -1,5 +1,5 @@
 /* ============================================================
-   智能大纲 (smartTOC)：吸顶悬浮、锚点偏移、当前章高亮与折叠防抖
+   智能大纲 (smartTOC)：吸顶悬浮、锚点校准、左侧滑轨高亮、平滑折叠与滚动渐隐
    ============================================================ */
 
 /* 1. 桌面端大纲随屏吸顶悬浮与垂直滚动约束 */
@@ -18,29 +18,82 @@
     }
 }
 
-/* 2. 校准标题锚点偏移量：适配 60px 磨砂顶栏 + 20px 留白 */
+/* 2. 中和 .anchor 负偏移，避免与 layout.css 的 :root { scroll-padding-top: 5rem } 双重累加 */
 .anchor {
-    top: -6.5rem !important; /* -104px */
+    position: absolute !important;
+    top: 0 !important;
 }
 
-/* 3. 当前阅读章节高亮强调（跟随当前主题主色变量） */
+/* 3. 大纲链接排版、非颜色状态提示与左侧滑动指示条 */
+#TableOfContents {
+    position: relative;
+}
+
+#TableOfContents a,
+.toc-inside a {
+    display: inline-block;
+    padding: 0.1875rem 0.5rem;
+    margin-inline-start: -0.5rem;
+    border-radius: 0.375rem;
+    text-decoration: none;
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    #TableOfContents a:hover,
+    .toc-inside a:hover {
+        color: rgb(var(--color-primary-600));
+        background-color: rgba(var(--color-primary-500), 0.06);
+    }
+
+    html.dark #TableOfContents a:hover,
+    html.dark .toc-inside a:hover {
+        color: rgb(var(--color-primary-400));
+        background-color: rgba(var(--color-primary-400), 0.08);
+    }
+}
+
+/* 避免切粗字重引起的换行抖动，采用高对比主色 + 柔底药丸 + 左侧指示条 */
 #TableOfContents a.active,
 .toc a.active {
-    color: rgb(var(--color-primary-600)) !important;
-    font-weight: 600 !important;
-    text-decoration-line: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 4px;
+    color: rgb(var(--color-primary-700)) !important;
+    background-color: rgba(var(--color-primary-500), 0.1);
+    text-decoration: none !important;
 }
 
 html.dark #TableOfContents a.active,
 html.dark .toc a.active {
-    color: rgb(var(--color-primary-400)) !important;
+    color: rgb(var(--color-primary-300)) !important;
+    background-color: rgba(var(--color-primary-400), 0.14);
 }
 
-/* 4. 未聚焦子项首帧防抖：与 smart-toc.js 初始展开首章保持一致，消除 CLS */
+.toc-active-indicator {
+    position: absolute;
+    inset-inline-start: -1.25rem;
+    inset-block-start: 0;
+    inline-size: 2px;
+    block-size: 1px;
+    background-color: rgb(var(--color-primary-500));
+    transform-origin: 0 0;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        transform var(--duration-fast) var(--ease-smooth-out),
+        opacity var(--duration-quick) var(--ease-hover);
+}
+
+html.dark .toc-active-indicator {
+    background-color: rgb(var(--color-primary-400));
+}
+
+/* 4. 未聚焦子项首帧防抖 + 21-accordion 平滑 0fr/1fr 折叠（无 padding 放于外层轨道） */
 @media (scripting: enabled) {
-    #TOCView[data-collapse-unfocused="true"] #TableOfContents li ul {
+    #TOCView[data-collapse-unfocused="true"]:not(.smart-toc-ready)
+        #TableOfContents
+        li
+        ul {
         display: none;
     }
 
@@ -48,11 +101,129 @@ html.dark .toc a.active {
         #TableOfContents
         > ul
         > li:first-child
-        > ul,
+        > ul {
+        display: block;
+    }
+
     #TOCView[data-collapse-unfocused="true"].smart-toc-ready
         #TableOfContents
-        li
-        ul.toc-open {
-        display: block;
+        .toc-sub-panel {
+        display: grid;
+        grid-template-rows: 0fr;
+    }
+
+    #TOCView[data-collapse-unfocused="true"].smart-toc-ready
+        #TableOfContents
+        .toc-sub-panel.toc-open {
+        grid-template-rows: 1fr;
+    }
+
+    #TOCView[data-collapse-unfocused="true"].smart-toc-ready
+        #TableOfContents
+        .toc-sub-inner {
+        overflow: hidden;
+        opacity: 0;
+    }
+
+    #TOCView[data-collapse-unfocused="true"].smart-toc-ready
+        #TableOfContents
+        .toc-sub-panel.toc-open
+        > .toc-sub-inner {
+        opacity: 1;
+    }
+}
+
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    #TOCView[data-collapse-unfocused="true"].smart-toc-animated
+        #TableOfContents
+        .toc-sub-panel {
+        transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
+    }
+
+    #TOCView[data-collapse-unfocused="true"].smart-toc-animated
+        #TableOfContents
+        .toc-sub-panel.toc-open {
+        transition: grid-template-rows var(--acc-expand) var(--acc-ease);
+    }
+
+    #TOCView[data-collapse-unfocused="true"].smart-toc-animated
+        #TableOfContents
+        .toc-sub-inner {
+        transition: opacity var(--acc-collapse) var(--acc-ease);
+    }
+
+    #TOCView[data-collapse-unfocused="true"].smart-toc-animated
+        #TableOfContents
+        .toc-sub-panel.toc-open
+        > .toc-sub-inner {
+        transition: opacity var(--acc-expand) var(--acc-ease);
+    }
+}
+
+/* 5. 长目录边缘可滚动渐隐提示（scrollability-affordance-hints 渐进增强） */
+@property --toc-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --toc-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @supports (
+        (animation-timeline: scroll(self block)) and
+            (animation-range: 0px 10px) and
+            (mask-clip: no-clip)
+    ) {
+        @keyframes bf-toc-fade-start {
+            to {
+                --toc-fade-start: var(--toc-fade-size);
+            }
+        }
+
+        @keyframes bf-toc-fade-end {
+            from {
+                --toc-fade-end: var(--toc-fade-size);
+            }
+        }
+
+        #TOCView {
+            --toc-fade-size: 1.75rem;
+            scroll-padding-block: var(--toc-fade-size);
+            mask:
+                linear-gradient(black, black) no-clip subtract,
+                linear-gradient(to bottom, black, transparent) 0 0 / 100%
+                    var(--toc-fade-start) no-repeat no-clip,
+                linear-gradient(to bottom, transparent, black) 0 100% / 100%
+                    var(--toc-fade-end) no-repeat no-clip;
+            animation:
+                bf-toc-fade-start linear both,
+                bf-toc-fade-end linear both;
+            animation-timeline: scroll(self block);
+            animation-range:
+                0 var(--toc-fade-size),
+                calc(100% - var(--toc-fade-size)) 100%;
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .toc-active-indicator {
+        transition: none !important;
+    }
+}
+
+@media (forced-colors: active) {
+    #TableOfContents a.active,
+    .toc a.active {
+        text-decoration: underline !important;
+    }
+
+    .toc-active-indicator {
+        background-color: Highlight;
     }
 }

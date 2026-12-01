@@ -34,6 +34,7 @@ a11y:
     font_size: "字体大小"
     font_size_default: "默认"
     reset: "恢复默认"
+    reset_done: "已恢复默认设置"
 
 article:
     breadcrumbs: "面包屑导航"
@@ -65,3 +66,15 @@ sharing:
     native_share: "系统分享"
     share_failed: "分享失败"
     mastodon: "通过 Mastodon 分享"
+
+search:
+    open_button_title: "搜索 (/)"
+    close_button_title: "关闭 (Esc)"
+    clear_button_title: "清空"
+    input_placeholder: "搜索文章、专栏、分类或标签…"
+    idle_hint: "输入关键词实时检索全站内容"
+    empty_state: "未找到与「%s」匹配的内容"
+    results_count: "共 %d 条结果"
+    hint_navigate: "选择"
+    hint_open: "打开"
+    hint_close: "关闭"

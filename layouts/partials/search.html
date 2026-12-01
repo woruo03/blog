@@ -1,0 +1,87 @@
+{{- $placeholder := i18n "search.input_placeholder" | default "Search" -}}
+{{- $closeTitle := i18n "search.close_button_title" | default "Close (Esc)" -}}
+{{- $clearTitle := i18n "search.clear_button_title" | default "Clear" -}}
+{{- $idleHint := i18n "search.idle_hint" | default "Type keywords to search this site" -}}
+{{- $emptyState := i18n "search.empty_state" | default "No results for “%s”" -}}
+{{- $resultsCount := i18n "search.results_count" | default "%d results" -}}
+{{- $hintNavigate := i18n "search.hint_navigate" | default "Navigate" -}}
+{{- $hintOpen := i18n "search.hint_open" | default "Open" -}}
+{{- $hintClose := i18n "search.hint_close" | default "Close" -}}
+<dialog
+  id="search-wrapper"
+  closedby="any"
+  aria-label="{{ $placeholder }}"
+  class="bf-search-dialog"
+  data-url="{{ "" | relLangURL }}"
+  data-idle-hint="{{ $idleHint }}"
+  data-empty-template="{{ $emptyState }}"
+  data-count-template="{{ $resultsCount }}">
+  <div id="search-modal" class="bf-search-modal">
+    <header class="bf-search-header">
+      <form class="bf-search-form" role="search" novalidate>
+        <label for="search-query" class="sr-only">{{ $placeholder }}</label>
+        <span class="bf-search-icon" aria-hidden="true">
+          {{ partial "icon.html" "search" }}
+        </span>
+        <input
+          type="search"
+          id="search-query"
+          class="bf-search-input"
+          placeholder="{{ $placeholder }}"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          enterkeyhint="go"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="search-results"
+          autofocus>
+        <button
+          id="search-clear-button"
+          type="button"
+          class="bf-search-clear"
+          aria-label="{{ $clearTitle }}"
+          hidden>
+          {{ $clearTitle }}
+        </button>
+      </form>
+      <button
+        id="close-search-button"
+        type="button"
+        class="bf-search-close bf-icon-color-hover"
+        aria-label="{{ $closeTitle }}"
+        title="{{ $closeTitle }}">
+        {{ partial "icon.html" "xmark" }}
+      </button>
+    </header>
+
+    <section class="bf-search-body{{ if site.Params.enableStyledScrollbar | default true }} bf-scrollbar{{ end }}">
+      <ul id="search-results" class="bf-search-results" role="listbox" aria-label="{{ $placeholder }}" hidden></ul>
+      <div id="search-empty" class="bf-search-empty" data-state="idle">
+        <span class="bf-search-empty-icon" aria-hidden="true">{{ partial "icon.html" "search" }}</span>
+        <p id="search-empty-text" class="bf-search-empty-text">{{ $idleHint }}</p>
+      </div>
+    </section>
+
+    <footer class="bf-search-footer">
+      <span id="search-status" class="bf-search-status" role="status" aria-live="polite"></span>
+      <div class="bf-search-hints" aria-hidden="true">
+        <span class="bf-search-hint-group">
+          <kbd class="bf-search-kbd">↑</kbd><kbd class="bf-search-kbd">↓</kbd>
+          <span>{{ $hintNavigate }}</span>
+        </span>
+        <span class="bf-search-hint-group">
+          <kbd class="bf-search-kbd">↵</kbd>
+          <span>{{ $hintOpen }}</span>
+        </span>
+        <span class="bf-search-hint-group">
+          <kbd class="bf-search-kbd">Esc</kbd>
+          <span>{{ $hintClose }}</span>
+        </span>
+      </div>
+    </footer>
+  </div>
+</dialog>
+{{- /* Trim EOF */ -}}

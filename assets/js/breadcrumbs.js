@@ -53,8 +53,8 @@
         const match = cleanPath.match(/^\/(tags|categories|series)\/([^/]+)\//);
         if (!match) return;
 
-        const [, tax] = match;
-        const normalizedRef = cleanPath.slice(0, -1).toLowerCase();
+        const [, tax, term] = match;
+        const normalizedRef = `/${tax}/${term}`.toLowerCase();
         const target = (taxData[tax] || []).find(
             (t) =>
                 safeDecode(t.url).replace(/\/+$/, "").toLowerCase() ===
@@ -66,7 +66,7 @@
         li.className = "inline-flex items-center";
 
         const a = document.createElement("a");
-        a.className = "hover:underline decoration-neutral-300";
+        a.className = "bf-breadcrumb-link";
         a.href = target.url;
         a.textContent = target.title;
 

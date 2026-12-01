@@ -29,7 +29,9 @@ var updateMermaidTheme = () => {
   } else {
     initMermaidLight();
   }
-  mermaid.run();
+  try {
+    Promise.resolve(mermaid.run()).catch(() => {});
+  } catch (_) {}
 };
 
 {{ if and (.Site.Params.Logo) (.Site.Params.SecondaryLogo) }}
@@ -83,6 +85,62 @@ var updateLogo = (targetAppearance) => {
   const autoAppearance = root.getAttribute("data-auto-appearance") === "true";
   const colorSchemeMq =
     window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+  const reducedMotionMq =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  let transitionSeq = 0;
+  let activeTransition = null;
+  let pendingIsDark = null;
+
+  const cancelPendingTransition = () => {
+    transitionSeq += 1;
+    pendingIsDark = null;
+    if (activeTransition?.skipTransition) {
+      try {
+        activeTransition.skipTransition();
+      } catch (_) {}
+    }
+    activeTransition = null;
+  };
+
+  const withViewTransition = (mutateDom, afterTransition) => {
+    const seq = ++transitionSeq;
+    if (activeTransition?.skipTransition) {
+      try {
+        activeTransition.skipTransition();
+      } catch (_) {}
+    }
+    activeTransition = null;
+
+    const runAfter = () => {
+      if (seq === transitionSeq) afterTransition?.();
+    };
+    const canTransition =
+      typeof document.startViewTransition === "function" &&
+      !document.hidden &&
+      !(reducedMotionMq && reducedMotionMq.matches);
+    if (!canTransition) {
+      mutateDom();
+      runAfter();
+      return;
+    }
+    try {
+      const transition = document.startViewTransition(() => {
+        mutateDom();
+      });
+      activeTransition = transition;
+      transition.ready?.catch(() => {});
+      transition.finished
+        ?.catch(() => {})
+        .finally(() => {
+          if (activeTransition === transition) activeTransition = null;
+          runAfter();
+        });
+    } catch (_) {
+      mutateDom();
+      runAfter();
+    }
+  };
 
   const computePreferredDark = (userPreference) =>
     userPreference === "dark" ||
@@ -124,6 +182,7 @@ var updateLogo = (targetAppearance) => {
   if (autoAppearance && colorSchemeMq?.addEventListener) {
     colorSchemeMq.addEventListener("change", (event) => {
       if (getSavedAppearance() !== null) return;
+      cancelPendingTransition();
       root.classList.toggle("dark", event.matches);
       syncAppearanceUI();
     });
@@ -131,6 +190,7 @@ var updateLogo = (targetAppearance) => {
 
   window.addEventListener("storage", (event) => {
     if (event.key !== "appearance" && event.key !== null) return;
+    cancelPendingTransition();
     const saved = event.key === "appearance" ? event.newValue : null;
     root.classList.toggle("dark", computePreferredDark(saved));
     syncColorSchemeMeta(saved);
@@ -142,7 +202,7 @@ var updateLogo = (targetAppearance) => {
     updateMermaidTheme();
   });
 
-  window.addEventListener("DOMContentLoaded", () => {
+  const initSwitchers = () => {
     const switcher = document.getElementById("appearance-switcher");
     const switcherMobile = document.getElementById("appearance-switcher-mobile");
     const darkLabel = {{ i18n "footer.dark_appearance" | jsonify }};
@@ -153,42 +213,75 @@ var updateLogo = (targetAppearance) => {
       [switcher, switcherMobile].forEach((btn) => {
         if (!btn) return;
         btn.setAttribute("aria-label", label);
-        btn.setAttribute("title", label);
+        if (
+          btn.hasAttribute("data-tooltip") ||
+          btn.classList.contains("t-tt-trigger")
+        ) {
+          btn.setAttribute("data-tooltip", label);
+          if (btn.hasAttribute("title")) btn.removeAttribute("title");
+        } else {
+          btn.setAttribute("title", label);
+        }
       });
     };
 
     syncAppearanceUI(false);
     afterFirstPaint(updateMeta);
 
+    const applyInteractiveAppearance = (nextIsDark, nextSaved) => {
+      pendingIsDark = nextIsDark;
+      withViewTransition(
+        () => {
+          pendingIsDark = null;
+          root.classList.toggle("dark", nextIsDark);
+          syncColorSchemeMeta(nextSaved);
+          const current = getTargetAppearance();
+          syncAppearanceTooltip?.(current);
+          window.updateLogo?.(current);
+        },
+        () => {
+          updateMeta();
+          updateMermaidTheme();
+        },
+      );
+    };
+
     const bindSwitcher = (btn) => {
       if (!btn) return;
       btn.addEventListener("click", () => {
-        const nextIsDark = !root.classList.contains("dark");
+        const currentIsDark =
+          pendingIsDark !== null
+            ? pendingIsDark
+            : root.classList.contains("dark");
+        const nextIsDark = !currentIsDark;
         const target = nextIsDark ? "dark" : "light";
-        root.classList.toggle("dark", nextIsDark);
+        let nextSaved = target;
         if (
           autoAppearance &&
           colorSchemeMq &&
           nextIsDark === colorSchemeMq.matches
         ) {
           removeSavedAppearance();
-          syncColorSchemeMeta(null);
+          nextSaved = null;
         } else {
           setSavedAppearance(target);
-          syncColorSchemeMeta(target);
         }
-        syncAppearanceUI();
+        applyInteractiveAppearance(nextIsDark, nextSaved);
       });
       btn.addEventListener("contextmenu", (event) => {
         event.preventDefault();
         removeSavedAppearance();
-        root.classList.toggle("dark", computePreferredDark(null));
-        syncColorSchemeMeta(null);
-        syncAppearanceUI();
+        applyInteractiveAppearance(computePreferredDark(null), null);
       });
     };
 
     bindSwitcher(switcher);
     bindSwitcher(switcherMobile);
-  });
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initSwitchers, { once: true });
+  } else {
+    initSwitchers();
+  }
 })();

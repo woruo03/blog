@@ -30,7 +30,7 @@
     {{ if $hasDynamicTax }}data-taxonomies="{{ $taxData | jsonify }}"{{ end }}>
     {{ if $parentCrumb }}
       <li class="inline-flex items-center">
-        <a class="hover:underline decoration-neutral-300" href="{{ $parentCrumb.url }}">
+        <a class="bf-breadcrumb-link" href="{{ $parentCrumb.url }}">
           {{ $parentCrumb.title }}
         </a>
         <span class="px-1.5 text-primary-500 select-none" aria-hidden="true">/</span>

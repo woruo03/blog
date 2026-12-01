@@ -19,6 +19,7 @@
     max="{{ .max }}"
     step="{{ .step }}"
     value="{{ .value }}"
+    style="--attr-min:{{ .min }};--attr-max:{{ .max }};--control-value:{{ .value }}"
     {{ with .defaultLabel }}data-default-label="{{ . }}"{{ end }}
     aria-valuetext="{{ .displayValue }}">
 </div>

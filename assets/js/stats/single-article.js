@@ -1,11 +1,13 @@
 // assets/js/stats/single-article.js
-// 单篇文章交互：首屏拉取、统一防抖/保活并发状态机与跨标签页实时同步
+// 单篇文章交互：首屏拉取、克制点赞微动效、防抖/保活并发状态机与跨标签页实时同步
 
 import {
     formatNum,
     getStorage,
     isBot,
     isLocal,
+    parseCssMs,
+    prefersReducedMotion,
     queryStatNodes,
     removeStorage,
     safeFetch,
@@ -28,12 +30,6 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
 
     const viewsNodes = queryStatNodes("views_", rawId);
     const likesNodes = queryStatNodes("likes_", rawId);
-    const filledHeart = likeBtn
-        ? document.getElementById("button_likes_heart")
-        : null;
-    const emptyHeart = likeBtn
-        ? document.getElementById("button_likes_empty_heart")
-        : null;
     const likeLabelEl = document.getElementById("button_likes_label");
     const liveRegion = document.getElementById("likes_live_" + rawId);
 
@@ -44,15 +40,18 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
     let initialLiked = isLiked;
     let currentLikes = 0;
     let confirmedLikes = 0;
+    let lastRenderedLikes = null;
     let hasUserInteracted = false;
     let hasLikedSettled = false;
     let maxRenderedViews = -1;
 
     let debounceTimer = null;
+    let burstTimer = null;
     let inflightController = null;
     let inflightTargetLiked = null;
     let likeRequestSeq = 0;
     let isUnloading = false;
+    let lastLiveMsg = "";
 
     const titleLike = likeBtn?.getAttribute("data-title-like") || "点赞";
     const titleLiked =
@@ -63,22 +62,82 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         else removeStorage(storageKeyLike);
     };
 
-    const renderLikesCount = (count) => {
+    const renderLikesCount = (count, { animate = false } = {}) => {
+        const prev = lastRenderedLikes;
+        const shouldAnimate = animate && prev !== null && prev !== count;
+        const dir = prev !== null && count < prev ? -1 : 1;
+        lastRenderedLikes = count;
         const text = formatNum(count);
-        likesNodes.forEach((el) => unpulse(el, text));
+        likesNodes.forEach((el) =>
+            unpulse(el, text, { animate: shouldAnimate, dir }),
+        );
     };
 
-    function updateViews(count) {
+    function updateViews(count, { animate = false } = {}) {
         if (typeof count !== "number" || count < maxRenderedViews) return;
+        const prev = maxRenderedViews;
+        const shouldAnimate = animate && prev >= 0 && count > prev;
         maxRenderedViews = count;
         const text = formatNum(maxRenderedViews);
-        viewsNodes.forEach((el) => unpulse(el, text));
+        viewsNodes.forEach((el) =>
+            unpulse(el, text, { animate: shouldAnimate, dir: 1 }),
+        );
     }
 
-    function renderLikeUI(liked, liveMsg) {
+    function clearLikeCelebration() {
+        if (burstTimer) {
+            clearTimeout(burstTimer);
+            burstTimer = null;
+        }
+        if (likeBtn) {
+            likeBtn.classList.remove("is-popping", "is-bursting");
+        }
+    }
+
+    function triggerLikeCelebration() {
+        if (!likeBtn || prefersReducedMotion()) return;
+        clearLikeCelebration();
+
+        const cs = getComputedStyle(likeBtn);
+        const baseDist =
+            parseFloat(cs.getPropertyValue("--like-particle-dist")) || 14;
+        const baseDur = parseCssMs(
+            cs.getPropertyValue("--like-particle-dur"),
+            520,
+        );
+        const dots = likeBtn.querySelectorAll(".t-like-particles i");
+        const total = dots.length || 8;
+
+        dots.forEach((dot, i) => {
+            const angle =
+                (i / total) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+            const dist = baseDist * (0.78 + Math.random() * 0.44);
+            const px = Math.cos(angle) * dist;
+            const py = Math.sin(angle) * dist;
+            const dur = Math.round(baseDur * (0.85 + Math.random() * 0.3));
+            const delay = Math.round(Math.random() * 45);
+            const size = (0.8 + Math.random() * 0.45).toFixed(2);
+            const endScale = (0.4 + Math.random() * 0.3).toFixed(2);
+
+            dot.style.setProperty("--px", `${px.toFixed(1)}px`);
+            dot.style.setProperty("--py", `${py.toFixed(1)}px`);
+            dot.style.setProperty("--pdur", `${dur}ms`);
+            dot.style.setProperty("--pdelay", `${delay}ms`);
+            dot.style.setProperty("--psize", size);
+            dot.style.setProperty("--p-end-scale", endScale);
+        });
+
+        void likeBtn.offsetWidth;
+        likeBtn.classList.add("is-popping", "is-bursting");
+        burstTimer = window.setTimeout(() => {
+            burstTimer = null;
+            likeBtn.classList.remove("is-popping", "is-bursting");
+        }, Math.round(baseDur * 1.25) + 60);
+    }
+
+    function renderLikeUI(liked, liveMsg, { celebrate = false } = {}) {
         if (!likeBtn) return;
-        if (filledHeart) filledHeart.classList.toggle("hidden", !liked);
-        if (emptyHeart) emptyHeart.classList.toggle("hidden", liked);
+        likeBtn.setAttribute("data-liked", String(liked));
         likeBtn.classList.toggle("liked", liked);
         likeBtn.setAttribute("aria-pressed", String(liked));
         const label = liked ? titleLiked : titleLike;
@@ -87,11 +146,23 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         }
         likeBtn.setAttribute("title", label);
         if (liveRegion && liveMsg) {
-            liveRegion.textContent = liveMsg;
+            const msg = liveMsg === lastLiveMsg ? liveMsg + "\u00A0" : liveMsg;
+            lastLiveMsg = msg;
+            liveRegion.textContent = msg;
+        }
+        if (celebrate && liked) {
+            triggerLikeCelebration();
+        } else if (!liked) {
+            clearLikeCelebration();
         }
     }
 
-    function reconcileServerLikes(serverLikes, serverLiked, expectedLiked) {
+    function reconcileServerLikes(
+        serverLikes,
+        serverLiked,
+        expectedLiked,
+        { animate = false } = {},
+    ) {
         confirmedLikes = serverLikes;
         if (typeof serverLiked === "boolean") {
             initialLiked = serverLiked;
@@ -111,7 +182,7 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
             const diff = Number(isLiked) - Number(initialLiked);
             currentLikes = Math.max(0, confirmedLikes + diff);
         }
-        renderLikesCount(currentLikes);
+        renderLikesCount(currentLikes, { animate });
     }
 
     function dispatchLikeSync(useKeepalive = false) {
@@ -120,7 +191,11 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
             debounceTimer = null;
         }
         if (inflightTargetLiked === null && isLiked === initialLiked) return;
-        if (inflightTargetLiked !== null && isLiked === inflightTargetLiked) {
+        if (
+            !useKeepalive &&
+            inflightTargetLiked !== null &&
+            isLiked === inflightTargetLiked
+        ) {
             return;
         }
 
@@ -160,7 +235,9 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
                         typeof res.userLiked === "boolean"
                             ? res.userLiked
                             : targetLiked;
-                    reconcileServerLikes(res.likes, serverLiked, targetLiked);
+                    reconcileServerLikes(res.likes, serverLiked, targetLiked, {
+                        animate: true,
+                    });
                 }
             })
             .catch((err) => {
@@ -176,10 +253,11 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
                 currentLikes = confirmedLikes;
                 renderLikeUI(isLiked, "操作失败，已恢复状态");
                 setLikeStorage(isLiked);
-                renderLikesCount(currentLikes);
+                renderLikesCount(currentLikes, { animate: true });
             });
     }
 
+    // 冷启动仅静默同步外观，绝不触发点击庆祝动效
     renderLikeUI(isLiked);
 
     // 1. 首屏拉取真实统计并核验点赞状态
@@ -195,9 +273,11 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         })
         .then((data) => {
             if (!data) throw new Error("Empty response");
-            updateViews(data.views);
+            updateViews(data.views, { animate: false });
             if (typeof data.likes === "number" && !hasLikedSettled) {
-                reconcileServerLikes(data.likes, data.userLiked);
+                reconcileServerLikes(data.likes, data.userLiked, undefined, {
+                    animate: false,
+                });
             }
         })
         .catch(() => {
@@ -205,6 +285,7 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
                 viewsNodes.forEach((el) => unpulse(el, "0"));
             }
             if (!hasUserInteracted) {
+                lastRenderedLikes = 0;
                 likesNodes.forEach((el) => unpulse(el, "0"));
             }
         });
@@ -216,26 +297,30 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         storageKeyView,
         disabled: isLocal || isBot || isAdminBypass,
         onReportData: (data) => {
-            updateViews(data.views);
+            updateViews(data.views, { animate: true });
             if (
                 typeof data.likes === "number" &&
                 !hasUserInteracted &&
                 !hasLikedSettled
             ) {
-                reconcileServerLikes(data.likes, data.userLiked);
+                reconcileServerLikes(data.likes, data.userLiked, undefined, {
+                    animate: true,
+                });
             }
         },
     });
 
-    // 3. 点赞乐观更新 + 450ms 防抖 + 离页保活同步
+    // 3. 点赞乐观更新 + 450ms 防抖 + 离页保活同步（含在途非 keepalive 请求接管）
     if (likeBtn) {
         likeBtn.addEventListener("click", () => {
             hasUserInteracted = true;
             isLiked = !isLiked;
             currentLikes = Math.max(0, currentLikes + (isLiked ? 1 : -1));
 
-            renderLikeUI(isLiked, isLiked ? "已点赞" : "已取消点赞");
-            renderLikesCount(currentLikes);
+            renderLikeUI(isLiked, isLiked ? "已点赞" : "已取消点赞", {
+                celebrate: true,
+            });
+            renderLikesCount(currentLikes, { animate: true });
             setLikeStorage(isLiked);
 
             clearTimeout(debounceTimer);
@@ -243,7 +328,12 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         });
 
         const flushPendingLike = () => {
-            if (debounceTimer) dispatchLikeSync(true);
+            if (
+                debounceTimer ||
+                (inflightController && inflightTargetLiked !== null)
+            ) {
+                dispatchLikeSync(true);
+            }
         };
         window.addEventListener("pagehide", () => {
             isUnloading = true;
@@ -279,7 +369,7 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
                 confirmedLikes = Math.max(0, confirmedLikes + delta);
                 currentLikes = Math.max(0, currentLikes + delta);
                 renderLikeUI(isLiked);
-                renderLikesCount(currentLikes);
+                renderLikesCount(currentLikes, { animate: true });
             }
         } else if (
             e.key === storageKeyView &&

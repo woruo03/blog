@@ -235,10 +235,19 @@ export function applyInitialRootState() {
     FEATURE_KEYS.forEach((key) => FEATURES[key].applyRoot?.(initial[key]));
 }
 
+function applyChanged(prev, next) {
+    FEATURE_KEYS.forEach((key) => {
+        if (!prev || prev[key] !== next[key]) {
+            FEATURES[key].apply(next[key]);
+        }
+    });
+}
+
 export function resetAllSettings() {
+    const prev = settings;
     settings = { ...DEFAULTS };
     persistSettings(settings);
-    FEATURE_KEYS.forEach((key) => FEATURES[key].apply(settings[key]));
+    applyChanged(prev, settings);
     return settings;
 }
 
@@ -253,10 +262,6 @@ export function reloadSettingsFromStorage() {
     }
     const prev = settings;
     settings = next;
-    FEATURE_KEYS.forEach((key) => {
-        if (!prev || prev[key] !== next[key]) {
-            FEATURES[key].apply(next[key]);
-        }
-    });
+    applyChanged(prev, next);
     return settings;
 }

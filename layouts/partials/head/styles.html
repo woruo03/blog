@@ -1,4 +1,4 @@
-{{/* 样式合并打包：默认配色 + 其余 Blowfish 原生配色（属性选择器） + Blowfish 主样式 + 7 个有序自定义模块 + 图片缩放样式 -> 单一 main.bundle.css */}}
+{{/* 样式合并打包：默认配色 + 其余 Blowfish 原生配色（属性选择器） + Blowfish 主样式 + 9 个有序自定义模块（motion-tokens 居首） + 图片缩放样式 -> 单一 main.bundle.css */}}
 {{- $alg := site.Params.fingerprintAlgorithm | default "sha512" -}}
 {{- $enableA11y := site.Params.enableA11y | default false -}}
 {{- $schemes := partialCached "functions/color-schemes.html" .Site .Site.Language.Lang -}}
@@ -20,11 +20,13 @@
 {{- end -}}
 {{- $cssResources = $cssResources | append (resources.Get "css/compiled/main.css") -}}
 {{- range slice
+  "css/custom/motion-tokens.css"
   "css/custom/layout.css"
   "css/custom/header-menu.css"
   "css/custom/toc.css"
   "css/custom/hero.css"
   "css/custom/settings-dialog.css"
+  "css/custom/search-dialog.css"
   "css/custom/article-widgets.css"
   "css/custom/content-a11y.css"
 -}}
@@ -38,7 +40,6 @@
 {{- $bundleCSS := $cssResources | resources.Concat "css/main.bundle.css" | resources.Minify | resources.Fingerprint $alg -}}
 <style>@layer properties,theme,base,components,utilities;@layer components{.icon svg{width:1em;height:1em}}@layer utilities{.hidden{display:none}.invisible{visibility:hidden}}</style>
 <link
-  type="text/css"
   rel="stylesheet"
   href="{{ $bundleCSS.RelPermalink }}"
   integrity="{{ $bundleCSS.Data.Integrity }}">

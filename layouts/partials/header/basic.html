@@ -55,7 +55,7 @@
               rel="noopener noreferrer"
             {{ end }}
             {{ if $isActive }}aria-current="page"{{ end }}
-            class="flex items-center bf-icon-color-hover">
+            class="bf-nav-link flex items-center bf-icon-color-hover">
             {{ if .Pre }}
               <span {{ if and .Pre .Name }}class="mr-1"{{ end }}>
                 {{ partial "icon.html" .Pre }}

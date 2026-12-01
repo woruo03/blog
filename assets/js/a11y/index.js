@@ -51,6 +51,7 @@ function syncControls(key, value) {
                     : value
                 : `${value}%`;
             ctrl.input.value = String(num);
+            ctrl.input.style.setProperty("--control-value", String(num));
             ctrl.input.setAttribute("aria-valuetext", text);
             if (ctrl.output) ctrl.output.textContent = text;
             return;
@@ -88,18 +89,31 @@ function setSetting(key, value, { persist = true } = {}) {
     syncControls(key, normalized);
 }
 
-function updateSetting(key, value) {
-    setSetting(key, value, { persist: true });
+let resetAnnouncementNonce = 0;
+
+function announceReset(statusEl) {
+    if (!statusEl) return;
+    const baseText = statusEl.dataset.resetStatus || "已恢复默认设置";
+    resetAnnouncementNonce += 1;
+    // 交替追加不间断空格确保重复点击重置也能触发屏幕阅读器播报
+    const nextText =
+        resetAnnouncementNonce % 2 === 0 ? `${baseText}\u00A0` : baseText;
+    statusEl.textContent = "";
+    window.requestAnimationFrame(() => {
+        statusEl.textContent = nextText;
+    });
 }
 
-function resetSettings() {
+function resetSettings(statusEl) {
     resetAllSettings();
     syncAllControls();
+    announceReset(statusEl);
 }
 
 function initPanel(panel) {
     const prefix = panel.id.replace("a11y-panel", "");
     const controls = {};
+    const statusEl = document.getElementById(`${prefix}a11y-status`);
 
     FEATURE_KEYS.forEach((key) => {
         const elementId = `${prefix}${toKebab(key)}`;
@@ -113,7 +127,11 @@ function initPanel(panel) {
             controls[key] = { radios };
             radios.forEach((radio) => {
                 radio.addEventListener("change", (e) => {
-                    if (e.target.checked) updateSetting(key, e.target.value);
+                    if (!e.target.checked) return;
+                    e.target
+                        .closest(".bf-settings-segment")
+                        ?.classList.add("is-init");
+                    setSetting(key, e.target.value);
                 });
             });
             return;
@@ -129,17 +147,17 @@ function initPanel(panel) {
                 setSetting(key, e.target.value, { persist: false });
             });
             input.addEventListener("change", (e) => {
-                updateSetting(key, e.target.value);
+                setSetting(key, e.target.value);
             });
         } else if (input.tagName === "SELECT") {
             controls[key] = { input };
             input.addEventListener("change", (e) => {
-                updateSetting(key, e.target.value);
+                setSetting(key, e.target.value);
             });
         } else if (input.type === "checkbox") {
             controls[key] = { input };
             input.addEventListener("change", (e) => {
-                updateSetting(key, e.target.checked);
+                setSetting(key, e.target.checked);
             });
         }
     });
@@ -151,7 +169,7 @@ function initPanel(panel) {
         toggle: document.getElementById(`${prefix}a11y-toggle`),
         closeBtn: document.getElementById(`${prefix}a11y-close`),
         resetBtn: document.getElementById(`${prefix}a11y-reset`),
-        onReset: resetSettings,
+        onReset: () => resetSettings(statusEl),
     });
 }
 
@@ -183,6 +201,6 @@ if (document.readyState === "loading") {
 
 window.A11yPanel = {
     getSettings,
-    updateSetting,
+    updateSetting: (key, value) => setSetting(key, value),
     resetSettings,
 };

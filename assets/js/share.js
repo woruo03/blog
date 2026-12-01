@@ -1,5 +1,5 @@
 // assets/js/share.js
-// 文章底部分享栏交互：复制链接（Async Clipboard API）与系统原生分享（Web Share API），
+// 文章底部分享栏交互：复制链接（Async Clipboard + legacyCopy 降级）与系统原生分享（Web Share API），
 // 优先通过 Invoker Commands (command/commandfor) 分派，低版本浏览器自动降级为单条 click 委托。
 (function () {
     "use strict";
@@ -8,8 +8,28 @@
     const rafIds = new WeakMap();
     let lastMessage = "";
 
+    function legacyCopy(text) {
+        const previousFocus = document.activeElement;
+        const field = document.createElement("textarea");
+        field.value = text;
+        field.setAttribute("readonly", "");
+        field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+        document.body.append(field);
+        field.select();
+        field.setSelectionRange(0, text.length);
+        try {
+            return document.execCommand("copy");
+        } catch (_) {
+            return false;
+        } finally {
+            field.remove();
+            previousFocus?.focus?.({ preventScroll: true });
+        }
+    }
+
     function report(button, ok, rawMessage) {
         const tip = button.nextElementSibling;
+        const swap = button.querySelector(".t-icon-swap");
         clearTimeout(timers.get(button));
         const pendingRaf = rafIds.get(button);
         if (pendingRaf) {
@@ -19,6 +39,7 @@
 
         button.removeAttribute("data-copied");
         button.removeAttribute("data-failed");
+        if (swap) swap.setAttribute("data-state", "a");
         if (tip) tip.textContent = "";
 
         let message = rawMessage;
@@ -27,25 +48,27 @@
         }
         lastMessage = message;
 
-        // 双 rAF 确保属性清除先提交一帧再重新触发状态过渡，无同步强制重排且连点可稳定重播动画与读屏播报
+        // 双 rAF 确保清除态先提交一帧，再写入状态并启动清除定时器（避免切后台导致 rAF 滞后冻结提示）
         const handle = { outer: 0, inner: 0 };
         handle.outer = window.requestAnimationFrame(() => {
             handle.inner = window.requestAnimationFrame(() => {
                 rafIds.delete(button);
                 button.setAttribute(ok ? "data-copied" : "data-failed", "");
+                if (swap && ok) swap.setAttribute("data-state", "b");
                 if (tip) tip.textContent = message;
+
+                timers.set(
+                    button,
+                    window.setTimeout(() => {
+                        button.removeAttribute("data-copied");
+                        button.removeAttribute("data-failed");
+                        if (swap) swap.setAttribute("data-state", "a");
+                        if (tip) tip.textContent = "";
+                    }, 2000),
+                );
             });
         });
         rafIds.set(button, handle);
-
-        timers.set(
-            button,
-            window.setTimeout(() => {
-                button.removeAttribute("data-copied");
-                button.removeAttribute("data-failed");
-                if (tip) tip.textContent = "";
-            }, 2000),
-        );
     }
 
     async function copyLink(button, container) {
@@ -54,12 +77,14 @@
         const failLabel = container.dataset.copyFailedLabel || "Copy failed";
         if (!url) return;
 
+        let ok = false;
         try {
             await navigator.clipboard.writeText(url);
-            report(button, true, okLabel);
+            ok = true;
         } catch (_) {
-            report(button, false, failLabel);
+            ok = legacyCopy(url);
         }
+        report(button, ok, ok ? okLabel : failLabel);
     }
 
     function getShareData(container) {
@@ -91,7 +116,7 @@
     }
 
     // Invoker Commands 优先（command 事件不冒泡，需在捕获阶段监听）；仅注册一条路径，避免双触发
-    if ("CommandEvent" in window) {
+    if ("commandForElement" in HTMLButtonElement.prototype) {
         document.addEventListener(
             "command",
             (event) => {

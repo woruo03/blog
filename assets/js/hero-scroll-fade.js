@@ -26,11 +26,10 @@
     const rawDistance = Number(script.getAttribute("data-fade-distance"));
     const baseDistance =
         Number.isFinite(rawDistance) && rawDistance > 0 ? rawDistance : 500;
-    const reducedMotion = Boolean(
+    const reducedMotionMq =
         window.matchMedia &&
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    );
-    const distance = reducedMotion
+        window.matchMedia("(prefers-reduced-motion: reduce)");
+    let distance = reducedMotionMq?.matches
         ? Math.min(baseDistance, 250)
         : baseDistance;
 
@@ -58,6 +57,16 @@
         ticking = true;
         window.requestAnimationFrame(update);
     };
+
+    if (reducedMotionMq?.addEventListener) {
+        reducedMotionMq.addEventListener("change", (event) => {
+            distance = event.matches
+                ? Math.min(baseDistance, 250)
+                : baseDistance;
+            lastOpacity = -1;
+            requestUpdate();
+        });
+    }
 
     window.addEventListener("scroll", requestUpdate, { passive: true });
     window.addEventListener("bf:hero-settings-change", () => {

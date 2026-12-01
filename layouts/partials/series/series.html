@@ -5,27 +5,36 @@
     {{ $unordered := sort (where $seriesPages "Params.series_order" "eq" nil) "Date" }}
     {{ $all := union $ordered $unordered }}
     <details
-      class="mt-2 mb-5 overflow-hidden rounded-lg ms-0 ps-5"
-      {{ if $.Params.seriesOpened | default (site.Params.article.seriesOpened | default false) }}open{{ end }}>
-      <summary
-        class="py-1 text-lg font-semibold cursor-pointer bg-primary-200 text-neutral-800 -ms-5 ps-5 dark:bg-primary-800 dark:text-neutral-100">
-        {{ $seriesTerm.LinkTitle }} -
-        {{ i18n "article.part_of_series" }}
+      class="bf-disclosure bf-series mt-2 mb-6 overflow-hidden rounded-lg"
+      {{ if cond (isset $.Params "seriesopened") $.Params.seriesOpened (site.Params.article.seriesOpened | default false) }}open{{ end }}>
+      <summary class="bf-disclosure__summary bf-series__summary">
+        <span class="t-acc-chevron" aria-hidden="true">{{ partial "icon.html" "chevron-down" }}</span>
+        <span class="bf-series__title">
+          {{ $seriesTerm.LinkTitle }} · {{ i18n "article.part_of_series" }}
+        </span>
+        <span class="bf-series__count">{{ len $all }} 篇</span>
       </summary>
-      {{ range $idx, $post := $all }}
-        {{ $order := add $idx 1 }}
-        <div class="py-1 border-dotted border-neutral-300 border-s-1 -ms-5 ps-5 dark:border-neutral-600">
-          {{ if eq $post.Permalink $.Permalink }}
-            {{ i18n "article.part" }} {{ $order }}:
-            {{ i18n "article.this_article" }}
-          {{ else }}
-            <a href="{{ $post.RelPermalink }}">
-              {{ i18n "article.part" }} {{ $order }}:
-              {{ $post.Title | emojify }}
-            </a>
-          {{ end }}
-        </div>
-      {{ end }}
+      <ol class="bf-series__list not-prose">
+        {{ range $idx, $post := $all }}
+          {{ $order := add $idx 1 }}
+          <li class="bf-series__item{{ if eq $post.Permalink $.Permalink }} is-current{{ end }}">
+            {{ if eq $post.Permalink $.Permalink }}
+              <span class="bf-series__current" aria-current="page">
+                <span class="bf-series__num">{{ $order }}</span>
+                <span class="bf-series__label">
+                  {{ $post.Title | emojify }}
+                  <span class="bf-series__here">({{ i18n "article.this_article" }})</span>
+                </span>
+              </span>
+            {{ else }}
+              <a class="bf-series__link" href="{{ $post.RelPermalink }}">
+                <span class="bf-series__num">{{ $order }}</span>
+                <span class="bf-series__label">{{ $post.Title | emojify }}</span>
+              </a>
+            {{ end }}
+          </li>
+        {{ end }}
+      </ol>
     </details>
   {{ end }}
 {{ end }}

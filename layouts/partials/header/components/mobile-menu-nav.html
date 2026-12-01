@@ -14,7 +14,7 @@
   <div class="bf-mobile-menu-item px-2">
     <div class="flex items-center gap-4">
       <a
-        href="{{ .URL }}"
+        {{ with .URL }}href="{{ . }}"{{ end }}
         {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}
         {{ if or (strings.HasPrefix .URL "http:") (strings.HasPrefix .URL "https:") }}
           target="_blank"
@@ -40,16 +40,18 @@
           role="button"
           aria-expanded="true"
           aria-label="{{ i18n "nav.toggle_submenu" }}"
-          class="ms-auto flex items-center justify-center h-10 w-10 cursor-pointer rounded-lg bf-icon-color-hover border bf-border-color bf-border-color-hover">
-          {{ partial "icon.html" "chevron-down" }}
+          class="bf-mobile-submenu-toggle ms-auto flex items-center justify-center h-10 w-10 cursor-pointer rounded-lg bf-icon-color-hover border bf-border-color bf-border-color-hover">
+          <span class="t-acc-chevron" aria-hidden="true">
+            {{ partial "icon.html" "chevron-down" }}
+          </span>
         </label>
       {{ end }}
     </div>
 
     {{ if .HasChildren }}
       <input checked type="checkbox" id="{{ $submenuId }}" autocomplete="off" class="hidden peer/full">
-      <div class="grid grid-rows-[0fr] transition-[grid-template-rows] duration-300 peer-checked/full:grid-rows-[1fr]">
-        <div class="overflow-hidden">
+      <div class="bf-mobile-submenu-panel grid grid-rows-[0fr] peer-checked/full:grid-rows-[1fr]">
+        <div class="bf-mobile-submenu-inner overflow-hidden">
           <div class="ms-7 mt-4">
             {{ range .Children }}
               {{ $childLabel := or .Name .Title }}
@@ -87,7 +89,7 @@
     {{ range .Site.Menus.subnavigation }}
       {{- $subActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
       <a
-        href="{{ .URL }}"
+        {{ with .URL }}href="{{ . }}"{{ end }}
         {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}
         {{ if or (strings.HasPrefix .URL "http:") (strings.HasPrefix .URL "https:") }}
           target="_blank"

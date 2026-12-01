@@ -1,8 +1,43 @@
 /* ============================================================
-   文章交互组件：浏览量/点赞、卡片与分类药丸、面包屑、底部分享栏与草稿状态徽章
+   文章交互组件：浏览量/点赞、卡片与分类药丸、代码复制、分享栏、专栏折叠与草稿徽章
+   共享原语 (.t-icon-swap / .t-acc-chevron / --acc-*) 来自 motion-tokens.css
    ============================================================ */
 
-/* 1. 文章元数据浏览量与点赞排版与色彩 */
+/* 0. 组件语义色与 JS 协同读取的动效参数 */
+:root {
+    --bf-heart-color: #ef4444;
+    --bf-heart-hover: #dc2626;
+    --bf-draft-fg: #92400e;
+    --bf-draft-bg: rgba(245, 158, 11, 0.12);
+    --bf-draft-border: rgba(180, 83, 9, 0.38);
+    --like-particle-dur: 520ms; /* single-article.js 读取 */
+    --like-particle-dist: 14px; /* single-article.js 读取 */
+    --subtle-dur: 300ms;        /* stats/utils.js 读取 */
+}
+
+html.dark {
+    --bf-heart-color: #f87171;
+    --bf-heart-hover: #fca5a5;
+    --bf-draft-fg: #fbbf24;
+    --bf-draft-bg: rgba(245, 158, 11, 0.14);
+    --bf-draft-border: rgba(251, 191, 36, 0.38);
+}
+
+@media (prefers-contrast: more) {
+    :root {
+        --bf-draft-fg: #78350f;
+        --bf-draft-bg: rgba(245, 158, 11, 0.18);
+        --bf-draft-border: rgba(146, 64, 14, 0.72);
+    }
+
+    html.dark {
+        --bf-draft-fg: #fde68a;
+        --bf-draft-bg: rgba(245, 158, 11, 0.2);
+        --bf-draft-border: rgba(252, 211, 77, 0.72);
+    }
+}
+
+/* 1. 文章元数据：浏览量、点赞按钮 (23-like-button)、细腻数字变动 (36-number-subtle-change) 与专注阅读按钮 */
 .article-meta-stat {
     display: inline-flex !important;
     align-items: center !important;
@@ -30,43 +65,199 @@
     opacity: 0.8;
 }
 
-.article-meta-stat span[id^="views_"],
-.article-meta-stat span[id^="likes_"] {
+.article-meta-stat :is(span[id^="views_"], span[id^="likes_"]) {
     min-width: 2ch;
 }
 
-:root {
-    --bf-heart-color: #ef4444;
-    --bf-heart-hover: #dc2626;
-}
-
-:root.dark {
-    --bf-heart-color: #f87171;
-    --bf-heart-hover: #fca5a5;
-}
-
-.article-meta-stat .icon-heart-static,
-#button_likes.liked #button_likes_icon,
-#button_likes.liked {
-    color: var(--bf-heart-color) !important;
-}
-
-#button_likes:hover #button_likes_icon,
-#button_likes:hover {
-    color: var(--bf-heart-hover) !important;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    #button_likes:hover #button_likes_icon {
-        transform: scale(1.2);
+@keyframes bf-stat-fade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
     }
 }
 
-/* 2. 面包屑暗色下划线与卡片/分类药丸质感 */
-html.dark #breadcrumbs-trail a {
-    text-decoration-color: rgba(var(--color-neutral-600), 1);
+@media (prefers-reduced-motion: no-preference) {
+    .bf-stat-revealed {
+        animation: bf-stat-fade 200ms var(--ease-out) both;
+    }
 }
 
+/* 36-number-subtle-change：仅在实时增减时于原地细腻过渡变化位 */
+.t-subtle-number {
+    display: inline-flex;
+    align-items: baseline;
+    font-variant-numeric: tabular-nums;
+}
+
+.t-subtle-slot {
+    position: relative;
+    display: inline-block;
+}
+
+.t-subtle-new {
+    display: inline-block;
+}
+
+.t-subtle-old {
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    pointer-events: none;
+}
+
+.t-subtle-number.is-animating .t-subtle-new {
+    animation: t-subtle-in var(--subtle-dur) var(--ease-smooth-out) both;
+}
+
+.t-subtle-number.is-animating .t-subtle-old {
+    animation: t-subtle-out var(--subtle-dur) var(--ease-smooth-out) both;
+}
+
+@keyframes t-subtle-in {
+    from {
+        transform: translateY(calc(0.14em * var(--subtle-dir, 1)));
+        opacity: 0;
+        filter: blur(0.042em);
+    }
+}
+
+@keyframes t-subtle-out {
+    to {
+        transform: translateY(calc(0.14em * var(--subtle-dir, 1) * -1));
+        opacity: 0;
+        filter: blur(0.042em);
+    }
+}
+
+/* 23-like-button：外层 HTML 包裹承载弹跳以避免高分屏 SVG 栅格模糊，粒子仅在主动点击点赞时触发 */
+.article-meta-stat .icon-heart-static,
+#button_likes[data-liked="true"] {
+    color: var(--bf-heart-color) !important;
+}
+
+:is(#button_likes, #zen-mode-button) {
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+#button_likes_icon.t-like-icon {
+    position: relative;
+    transition: scale var(--duration-press) var(--ease-out);
+}
+
+.t-like-heart {
+    color: currentColor;
+    overflow: visible;
+}
+
+.t-like-heart path {
+    fill: transparent;
+    stroke: currentColor;
+    transition:
+        fill var(--duration-quick) var(--ease-smooth-out),
+        stroke var(--duration-quick) var(--ease-smooth-out);
+}
+
+.t-like[data-liked="true"] .t-like-heart path {
+    fill: currentColor;
+}
+
+.t-like.is-popping .t-like-icon {
+    animation: t-like-pop 320ms var(--ease-bounce-strong);
+}
+
+/* 下压段使用平滑 ease-out，仅回弹段使用过冲曲线，避免向下双过冲 */
+@keyframes t-like-pop {
+    0% {
+        transform: scale(1);
+        animation-timing-function: ease-out;
+    }
+    30% {
+        transform: scale(0.84);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.t-like-particles {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    color: var(--bf-heart-color);
+}
+
+.t-like-particles i {
+    position: absolute;
+    left: calc(2px * var(--psize, 1) / -2);
+    top: calc(2px * var(--psize, 1) / -2);
+    width: calc(2px * var(--psize, 1));
+    height: calc(2px * var(--psize, 1));
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0;
+}
+
+@keyframes t-like-burst {
+    0% {
+        opacity: 0;
+        transform: translate(0, 0) scale(0.4);
+    }
+    20% {
+        opacity: 0.9;
+        transform: translate(calc(var(--px) * 0.25), calc(var(--py) * 0.25))
+            scale(1);
+    }
+    100% {
+        opacity: 0;
+        transform: translate(var(--px), var(--py))
+            scale(var(--p-end-scale, 0.55));
+    }
+}
+
+.t-like.is-bursting .t-like-particles i {
+    animation: t-like-burst var(--pdur, var(--like-particle-dur)) ease-out
+        var(--pdelay, 0ms) forwards;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    #button_likes:hover {
+        color: var(--bf-heart-hover) !important;
+    }
+
+    #zen-mode-button:hover {
+        color: rgb(var(--color-primary-500));
+    }
+
+    html.dark #zen-mode-button:hover {
+        color: rgb(var(--color-primary-400));
+    }
+}
+
+/* 使用独立 scale 属性与 t-like-pop 的 transform 正交合成，避免弹跳结束回弹抖动 */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    #button_likes:hover #button_likes_icon {
+        scale: 1.08;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #button_likes:active {
+        transform: scale(0.95);
+    }
+
+    #zen-mode-button:active {
+        transform: scale(var(--scale-press));
+    }
+}
+
+/* 2. 文章卡片、行卡片与分类/专栏卡片 (24-learn-more-hover) */
 .article-link__summary {
     font-size: 0.875rem !important;
     line-height: 1.65 !important;
@@ -78,34 +269,101 @@ html.dark .article-link__summary {
     color: rgb(var(--color-neutral-400)) !important;
 }
 
-.article-link--card,
-.article-link--related,
-.bf-term-card {
+:is(.article-link--card, .article-link--related, .bf-row-card, .bf-term-card) {
     transition:
-        border-color 180ms ease-out,
-        transform 180ms ease-out;
+        border-color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
 }
 
-.article-link--card:hover,
-.article-link--related:hover,
-.bf-term-card:hover {
-    border-color: rgba(var(--color-primary-400), 0.75) !important;
-}
+@media (hover: hover) and (pointer: fine) {
+    :is(
+        .article-link--card,
+        .article-link--related,
+        .bf-row-card,
+        .bf-term-card
+    ):hover {
+        border-color: rgba(var(--color-primary-400), 0.75) !important;
+    }
 
-@media (prefers-reduced-motion: no-preference) {
-    .article-link--card:hover,
-    .article-link--related:hover,
-    .bf-term-card:hover {
-        transform: translateY(-2px);
+    .bf-term-card:hover :is(.bf-term-card__title, .bf-term-card__chevron) {
+        color: rgb(var(--color-primary-600));
+    }
+
+    html.dark
+        .bf-term-card:hover
+        :is(.bf-term-card__title, .bf-term-card__chevron) {
+        color: rgb(var(--color-primary-400));
+    }
+
+    .bf-term-card:hover .bf-term-card__count {
+        background-color: rgba(var(--color-primary-500), 0.14);
+        color: rgb(var(--color-primary-600));
+    }
+
+    html.dark .bf-term-card:hover .bf-term-card__count {
+        background-color: rgba(var(--color-primary-400), 0.16);
+        color: rgb(var(--color-primary-300));
     }
 }
 
-.bf-term-card:hover .bf-term-card__title {
-    color: rgb(var(--color-primary-600));
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    :is(
+        .article-link--card,
+        .article-link--related,
+        .bf-row-card,
+        .bf-term-card
+    ):hover {
+        transform: translateY(-2px);
+    }
+
+    .group:hover .bf-card-thumb-img--hover {
+        transform: scale(1.03);
+    }
+
+    .t-learn:hover .t-learn-chevron {
+        transform: translateX(2px);
+        transition-duration: 220ms;
+    }
+
+    .t-learn:hover .t-learn-arm {
+        transition-duration: 220ms;
+    }
+
+    .t-learn:hover .t-learn-arm-top {
+        transform: rotate(8deg);
+    }
+
+    .t-learn:hover .t-learn-arm-bot {
+        transform: rotate(-8deg);
+    }
 }
 
-html.dark .bf-term-card:hover .bf-term-card__title {
-    color: rgb(var(--color-primary-400));
+@media (prefers-reduced-motion: no-preference) {
+    :is(.article-link--card, .article-link--related, .bf-row-card):active {
+        transform: scale(0.985);
+    }
+
+    .bf-term-card:active {
+        transform: scale(var(--scale-small));
+    }
+
+    .bf-card-thumb-img--hover {
+        transition: transform 320ms var(--ease-smooth-out);
+    }
+
+    .t-learn-chevron {
+        transition:
+            transform 180ms var(--ease-smooth-out),
+            color var(--duration-quick) var(--ease-hover);
+    }
+
+    .t-learn-arm {
+        transition: transform 180ms var(--ease-smooth-out);
+    }
+}
+
+.bf-term-card__title {
+    transition: color var(--duration-quick) var(--ease-hover);
 }
 
 .bf-term-card__count {
@@ -115,8 +373,8 @@ html.dark .bf-term-card:hover .bf-term-card__title {
     border-radius: 9999px;
     font-variant-numeric: tabular-nums;
     transition:
-        background-color 180ms ease-out,
-        color 180ms ease-out;
+        background-color var(--duration-quick) var(--ease-hover),
+        color var(--duration-quick) var(--ease-hover);
 }
 
 html.dark .bf-term-card__count {
@@ -124,54 +382,112 @@ html.dark .bf-term-card__count {
     color: rgb(var(--color-neutral-400));
 }
 
-.bf-term-card:hover .bf-term-card__count {
-    background-color: rgba(var(--color-primary-500), 0.14);
-    color: rgb(var(--color-primary-600));
+.bf-term-card__chevron {
+    color: rgb(var(--color-neutral-400));
 }
 
-html.dark .bf-term-card:hover .bf-term-card__count {
-    background-color: rgba(var(--color-primary-400), 0.16);
-    color: rgb(var(--color-primary-300));
+html.dark .bf-term-card__chevron {
+    color: rgb(var(--color-neutral-500));
 }
 
-/* 3. 文章底部分享栏与状态提示气泡 */
-.bf-share-btn {
-    min-inline-size: 2.25rem;
-    min-block-size: 2.25rem;
+.t-learn-chevron {
+    display: inline-flex;
+    align-items: center;
+    transform: translateX(0);
+    transition: color var(--duration-quick) var(--ease-hover);
+}
+
+.t-learn-arm {
+    transform-box: view-box;
+    transform-origin: 10px 8px;
+    vector-effect: non-scaling-stroke;
+}
+
+/* 相关文章区严格位于首屏下方，使用 content-visibility: auto 延迟离屏渲染 */
+.bf-related-section {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 260px;
+}
+
+/* 3. 描边对勾动效（配合 motion-tokens.css 中的共享 .t-icon-swap） */
+.bf-check-svg {
+    display: block;
+    overflow: visible;
+}
+
+.bf-check-path {
+    stroke-dasharray: 16;
+    stroke-dashoffset: 16;
+}
+
+.t-icon-swap[data-state="b"] .bf-check-path {
+    animation: bf-check-draw 260ms var(--ease-smooth-out) 60ms forwards;
+}
+
+@keyframes bf-check-draw {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+/* 4. 代码块一键复制与文章底部分享栏（统一按钮态、反馈色与非对称 22-toast 状态胶囊） */
+.highlight-wrapper .highlight pre {
+    padding-inline-end: 3rem;
+}
+
+.bf-code-copy {
+    position: absolute;
+    inset-block-start: 0.4375rem;
+    inset-inline-end: 0.5rem;
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+}
+
+:is(.bf-code-copy-btn, .bf-share-btn) {
     cursor: pointer;
-    background-color: rgba(255, 255, 255, 0.7);
-    border: 1px solid rgba(var(--color-neutral-300), 0.8);
+    border: 1px solid rgba(var(--color-neutral-300), 0.85);
     color: rgb(var(--color-neutral-700)) !important;
     text-decoration: none !important;
     transition:
-        border-color 150ms ease-out,
-        color 150ms ease-out,
-        background-color 150ms ease-out,
-        transform 150ms ease-out;
+        opacity var(--duration-quick) var(--ease-hover),
+        border-color var(--duration-quick) var(--ease-hover),
+        color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+html.dark :is(.bf-code-copy-btn, .bf-share-btn) {
+    border-color: rgba(var(--color-neutral-700), 0.88);
+    color: rgb(var(--color-neutral-300)) !important;
+}
+
+.bf-code-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    padding: 0.375rem;
+    border-radius: 0.5rem;
+    background-color: rgba(var(--color-neutral), 0.92);
+    opacity: 0.92;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .bf-code-copy-btn {
+    background-color: rgba(var(--color-neutral-900), 0.92);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.bf-share-btn {
+    min-inline-size: 2.25rem;
+    min-block-size: 2.25rem;
+    background-color: rgba(var(--color-neutral), 0.72);
 }
 
 html.dark .bf-share-btn {
     background-color: rgba(var(--color-neutral-900), 0.65);
-    border-color: rgba(var(--color-neutral-700), 0.85);
-    color: rgb(var(--color-neutral-300)) !important;
-}
-
-.bf-share-btn:hover {
-    border-color: rgba(var(--color-primary-500), 0.75);
-    color: rgb(var(--color-primary-600)) !important;
-    background-color: rgba(var(--color-primary-500), 0.08);
-}
-
-html.dark .bf-share-btn:hover {
-    border-color: rgba(var(--color-primary-400), 0.75);
-    color: rgb(var(--color-primary-300)) !important;
-    background-color: rgba(var(--color-primary-400), 0.12);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .bf-share-btn:active {
-        transform: scale(0.97);
-    }
 }
 
 .bf-share-action {
@@ -184,49 +500,83 @@ html.dark .bf-share-btn:hover {
     display: none;
 }
 
-.bf-share-icon-default {
-    display: inline-flex;
+/* 仅在支持精细悬停的设备上默认渐隐复制按钮；触屏、键盘焦点与反馈态始终可见 */
+@media (hover: hover) and (pointer: fine) {
+    .bf-code-copy-btn {
+        opacity: 0;
+    }
+
+    .highlight-wrapper:hover .bf-code-copy-btn,
+    .highlight-wrapper:focus-within .bf-code-copy-btn,
+    .bf-code-copy-btn:is(:focus-visible, [data-copied], [data-failed]) {
+        opacity: 1;
+    }
+
+    :is(.bf-code-copy-btn, .bf-share-btn):hover {
+        border-color: rgba(var(--color-primary-500), 0.75);
+        color: rgb(var(--color-primary-600)) !important;
+    }
+
+    html.dark :is(.bf-code-copy-btn, .bf-share-btn):hover {
+        border-color: rgba(var(--color-primary-400), 0.75);
+        color: rgb(var(--color-primary-300)) !important;
+    }
+
+    .bf-code-copy-btn:hover {
+        background-color: rgba(var(--color-neutral), 0.98);
+    }
+
+    html.dark .bf-code-copy-btn:hover {
+        background-color: rgba(var(--color-neutral-800), 0.98);
+    }
+
+    .bf-share-btn:hover {
+        background-color: rgba(var(--color-primary-500), 0.08);
+    }
+
+    html.dark .bf-share-btn:hover {
+        background-color: rgba(var(--color-primary-400), 0.12);
+    }
 }
 
-.bf-share-icon-copied,
-.bf-share-btn[data-copied] .bf-share-icon-default {
-    display: none;
+@media (prefers-reduced-motion: no-preference) {
+    :is(.bf-code-copy-btn, .bf-share-btn):active {
+        transform: scale(var(--scale-press));
+    }
 }
 
-.bf-share-btn[data-copied] .bf-share-icon-copied {
-    display: inline-flex;
-}
-
-.bf-share-btn[data-copied] {
+:is(.bf-code-copy-btn, .bf-share-btn)[data-copied] {
     border-color: rgba(21, 128, 61, 0.75);
     color: #15803d !important;
-    background-color: rgba(21, 128, 61, 0.1);
+    background-color: rgba(240, 253, 244, 0.95);
 }
 
-html.dark .bf-share-btn[data-copied] {
+html.dark :is(.bf-code-copy-btn, .bf-share-btn)[data-copied] {
     border-color: rgba(74, 222, 128, 0.75);
     color: #4ade80 !important;
-    background-color: rgba(74, 222, 128, 0.14);
+    background-color: rgba(20, 45, 32, 0.95);
 }
 
-.bf-share-btn[data-failed] {
+:is(.bf-code-copy-btn, .bf-share-btn)[data-failed] {
     border-color: rgba(185, 28, 28, 0.75);
     color: #b91c1c !important;
-    background-color: rgba(185, 28, 28, 0.08);
+    background-color: rgba(254, 242, 242, 0.95);
 }
 
-html.dark .bf-share-btn[data-failed] {
+html.dark :is(.bf-code-copy-btn, .bf-share-btn)[data-failed] {
     border-color: rgba(248, 113, 113, 0.75);
     color: #f87171 !important;
-    background-color: rgba(248, 113, 113, 0.14);
+    background-color: rgba(55, 22, 24, 0.95);
 }
 
-.bf-share-tip {
+/* 当复制/分享状态胶囊展示时压低同组滑动工具提示，避免双气泡重叠 */
+#article-sharing:has(.bf-share-btn:is([data-copied], [data-failed])) .t-tt {
+    opacity: 0 !important;
+}
+
+/* 共享 22-toast 轻量状态提示胶囊（--tip-rest 统一就位/减弱动效定位） */
+:is(.bf-code-copy-tip, .bf-share-tip) {
     position: absolute;
-    inset-block-end: calc(100% + 0.5rem);
-    inset-inline-start: 50%;
-    transform: translateX(-50%) translateY(4px);
-    padding: 0.25rem 0.625rem;
     border-radius: 0.5rem;
     font-size: 0.75rem;
     line-height: 1.4;
@@ -234,72 +584,307 @@ html.dark .bf-share-btn[data-failed] {
     white-space: nowrap;
     pointer-events: none;
     opacity: 0;
-    z-index: 20;
+    filter: blur(var(--blur-small));
     background-color: rgba(var(--color-neutral), 0.96);
     border: 1px solid rgba(var(--color-neutral-300), 0.9);
     color: rgb(var(--color-neutral-800));
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
     transition:
-        opacity 150ms ease-out,
-        transform 150ms ease-out;
+        opacity var(--duration-quick) var(--ease-smooth-out),
+        transform var(--duration-quick) var(--ease-smooth-out),
+        filter var(--duration-quick) var(--ease-smooth-out);
 }
 
-html.dark .bf-share-tip {
+html.dark :is(.bf-code-copy-tip, .bf-share-tip) {
     background-color: rgba(var(--color-neutral-800), 0.96);
     border-color: rgba(var(--color-neutral-600), 0.9);
     color: rgb(var(--color-neutral-100));
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
 }
 
-.bf-share-btn:is([data-copied], [data-failed]) + .bf-share-tip {
+/* 代码复制胶囊置于按钮 inline-start 侧，兼容 RTL 且位于 .highlight-wrapper 内部防裁切 */
+.bf-code-copy-tip {
+    --tip-dir: 1;
+    --tip-rest: translate(0, -50%);
+    inset-inline-end: calc(100% + 0.375rem);
+    inset-block-start: 50%;
+    padding: 0.2rem 0.5rem;
+    transform: translate(calc(var(--distance-small) * var(--tip-dir)), -50%)
+        scale(var(--scale-medium));
+}
+
+[dir="rtl"] .bf-code-copy-tip {
+    --tip-dir: -1;
+}
+
+.bf-share-tip {
+    --tip-rest: translateX(-50%);
+    inset-block-end: calc(100% + 0.5rem);
+    inset-inline-start: 50%;
+    padding: 0.25rem 0.625rem;
+    z-index: 20;
+    transform: translateX(-50%) translateY(var(--distance-small))
+        scale(var(--scale-medium));
+}
+
+:is(.bf-code-copy-btn, .bf-share-btn):is([data-copied], [data-failed])
+    + :is(.bf-code-copy-tip, .bf-share-tip) {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    filter: blur(0);
+    transform: var(--tip-rest) scale(1);
+    transition:
+        opacity 220ms var(--ease-smooth-out),
+        transform 220ms var(--ease-smooth-out),
+        filter 220ms var(--ease-smooth-out);
 }
 
-.bf-share-btn[data-failed] + .bf-share-tip {
+:is(.bf-code-copy-btn, .bf-share-btn)[data-failed]
+    + :is(.bf-code-copy-tip, .bf-share-tip) {
     border-color: rgba(185, 28, 28, 0.75);
     color: #b91c1c;
 }
 
-html.dark .bf-share-btn[data-failed] + .bf-share-tip {
+html.dark
+    :is(.bf-code-copy-btn, .bf-share-btn)[data-failed]
+    + :is(.bf-code-copy-tip, .bf-share-tip) {
     border-color: rgba(248, 113, 113, 0.75);
     color: #fca5a5;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .bf-share-tip {
-        transform: translateX(-50%);
-        transition: opacity 150ms ease-out;
+/* 5. 专栏系列与移动端目录折叠面板（原生 <details> + ::details-content + 共享 .t-acc-chevron） */
+details.bf-disclosure {
+    border: 1px solid rgba(var(--color-neutral-300), 0.75);
+    background-color: rgba(var(--color-neutral-50), 0.75);
+}
+
+html.dark details.bf-disclosure {
+    border-color: rgba(var(--color-neutral-700), 0.8);
+    background-color: rgba(var(--color-neutral-900), 0.55);
+}
+
+.bf-disclosure__summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    color: rgb(var(--color-neutral-800));
+    background-color: rgba(var(--color-neutral-200), 0.5);
+    transition:
+        background-color var(--duration-quick) var(--ease-hover),
+        color var(--duration-quick) var(--ease-hover);
+}
+
+.bf-disclosure__summary::-webkit-details-marker {
+    display: none;
+}
+
+html.dark .bf-disclosure__summary {
+    color: rgb(var(--color-neutral-100));
+    background-color: rgba(var(--color-neutral-800), 0.65);
+}
+
+/* 专栏系列采用温和主色低饱和染色，替代刺眼实心暗蓝条 */
+.bf-series__summary {
+    background-color: rgba(var(--color-primary-500), 0.08);
+    color: rgb(var(--color-neutral-900));
+}
+
+html.dark .bf-series__summary {
+    background-color: rgba(var(--color-primary-400), 0.12);
+    color: rgb(var(--color-neutral-100));
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .bf-disclosure__summary:hover {
+        background-color: rgba(var(--color-neutral-200), 0.75);
+    }
+
+    html.dark .bf-disclosure__summary:hover {
+        background-color: rgba(var(--color-neutral-800), 0.9);
+    }
+
+    .bf-series__summary:hover {
+        background-color: rgba(var(--color-primary-500), 0.13);
+    }
+
+    html.dark .bf-series__summary:hover {
+        background-color: rgba(var(--color-primary-400), 0.18);
     }
 }
 
-/* 4. 草稿状态徽章与卡片/列表标题行布局 */
-:root {
-    --bf-draft-fg: #92400e;
-    --bf-draft-bg: rgba(245, 158, 11, 0.12);
-    --bf-draft-border: rgba(180, 83, 9, 0.38);
+.bf-disclosure__summary:focus-visible {
+    outline: 2px solid var(--bf-focus-ring);
+    outline-offset: -2px;
 }
 
-:root.dark {
-    --bf-draft-fg: #fbbf24;
-    --bf-draft-bg: rgba(245, 158, 11, 0.14);
-    --bf-draft-border: rgba(251, 191, 36, 0.38);
+.bf-disclosure .t-acc-chevron {
+    font-size: 1.125rem;
+    color: rgb(var(--color-primary-600));
 }
 
-@media (prefers-contrast: more) {
-    :root {
-        --bf-draft-fg: #78350f;
-        --bf-draft-bg: rgba(245, 158, 11, 0.18);
-        --bf-draft-border: rgba(146, 64, 14, 0.72);
+html.dark .bf-disclosure .t-acc-chevron {
+    color: rgb(var(--color-primary-400));
+}
+
+details.bf-disclosure[open] > .bf-disclosure__summary .t-acc-chevron {
+    transform: scaleY(-1);
+}
+
+/* 渐进增强：Safari/Firefox 支持 ::details-content 但无 interpolate-size 时平滑淡入淡出，Chromium 额外支持 block-size 插值 */
+details.bf-disclosure:not([open])::details-content {
+    opacity: 0;
+}
+
+details.bf-disclosure[open]::details-content {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    details.bf-disclosure::details-content {
+        transition:
+            opacity var(--acc-collapse) var(--acc-ease),
+            content-visibility var(--acc-collapse) var(--acc-ease);
+        transition-behavior: allow-discrete;
     }
 
-    :root.dark {
-        --bf-draft-fg: #fde68a;
-        --bf-draft-bg: rgba(245, 158, 11, 0.2);
-        --bf-draft-border: rgba(252, 211, 77, 0.72);
+    details.bf-disclosure[open]::details-content {
+        transition-duration: var(--acc-expand);
     }
 }
 
+@supports (interpolate-size: allow-keywords) {
+    details.bf-disclosure::details-content {
+        interpolate-size: allow-keywords;
+        overflow: clip;
+        contain: layout;
+    }
+
+    details.bf-disclosure:not([open])::details-content {
+        block-size: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        details.bf-disclosure::details-content {
+            transition:
+                block-size var(--acc-collapse) var(--acc-ease),
+                opacity var(--acc-collapse) var(--acc-ease),
+                content-visibility var(--acc-collapse) var(--acc-ease);
+            transition-behavior: allow-discrete;
+        }
+
+        details.bf-disclosure[open]::details-content {
+            transition-duration: var(--acc-expand);
+        }
+    }
+}
+
+.bf-series__title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.bf-series__count {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
+    background-color: rgba(var(--color-primary-500), 0.12);
+    color: rgb(var(--color-primary-700));
+}
+
+html.dark .bf-series__count {
+    background-color: rgba(var(--color-primary-400), 0.16);
+    color: rgb(var(--color-primary-300));
+}
+
+:is(.bf-series__list, .toc-inside__body) {
+    border-top: 1px solid rgba(var(--color-neutral-300), 0.6);
+}
+
+html.dark :is(.bf-series__list, .toc-inside__body) {
+    border-top-color: rgba(var(--color-neutral-700), 0.65);
+}
+
+.bf-series__list {
+    list-style: none;
+    margin: 0;
+    padding: 0.375rem 0.5rem 0.5rem;
+}
+
+.bf-series__item + .bf-series__item {
+    margin-top: 0.125rem;
+}
+
+:is(.bf-series__link, .bf-series__current) {
+    display: flex;
+    align-items: baseline;
+    gap: 0.625rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-decoration: none;
+}
+
+.bf-series__link {
+    color: rgb(var(--color-neutral-700));
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover);
+}
+
+html.dark .bf-series__link {
+    color: rgb(var(--color-neutral-300));
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .bf-series__link:hover {
+        color: rgb(var(--color-primary-600));
+        background-color: rgba(var(--color-primary-500), 0.08);
+    }
+
+    html.dark .bf-series__link:hover {
+        color: rgb(var(--color-primary-400));
+        background-color: rgba(var(--color-primary-400), 0.1);
+    }
+}
+
+.bf-series__current {
+    font-weight: 600;
+    color: rgb(var(--color-primary-700));
+    background-color: rgba(var(--color-primary-500), 0.09);
+}
+
+html.dark .bf-series__current {
+    color: rgb(var(--color-primary-300));
+    background-color: rgba(var(--color-primary-400), 0.14);
+}
+
+.bf-series__num {
+    flex-shrink: 0;
+    min-inline-size: 1.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    opacity: 0.75;
+}
+
+.bf-series__here {
+    font-weight: 400;
+    opacity: 0.8;
+    font-size: 0.8125rem;
+}
+
+/* 6. 草稿状态徽章与卡片/列表标题行布局 */
 .bf-draft-badge {
     position: relative;
     display: inline-flex;
@@ -343,19 +928,6 @@ html.dark .bf-share-btn[data-failed] + .bf-share-tip {
     display: block;
 }
 
-/* 视觉隐藏文本以保持仅显示图标，同时向屏幕阅读器保留“草稿”语义 */
-.bf-draft-badge__label {
-    position: absolute;
-    clip-path: inset(50%);
-    overflow: hidden;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    white-space: nowrap;
-}
-
 .bf-card-header {
     display: flex;
     align-items: flex-start;
@@ -379,13 +951,78 @@ html.dark .bf-share-btn[data-failed] + .bf-share-tip {
     gap: 0.375rem 0.625rem;
 }
 
-.bf-card-header h2,
-.bf-article-link-header h2 {
+:is(.bf-card-header, .bf-article-link-header) h2 {
     margin: 0;
 }
 
 /* 避免内部 icon.html 的 position: relative 截断卡片/列表项 a::before 的整卡点击热区 */
-.bf-card-header .bf-draft-badge,
-.bf-article-link-header .bf-draft-badge {
+:is(.bf-card-header, .bf-article-link-header) .bf-draft-badge {
     pointer-events: none;
+}
+
+/* 7. 减弱动效与高对比度强制配色兜底（保留颜色与不透明度语义提示） */
+@media (prefers-reduced-motion: reduce) {
+    .article-meta-stat .animate-pulse,
+    .t-subtle-number .t-subtle-new,
+    .t-like-icon,
+    .t-like-particles i,
+    .bf-check-path {
+        animation: none !important;
+    }
+
+    .t-subtle-number .t-subtle-old {
+        display: none;
+    }
+
+    .bf-check-path {
+        stroke-dashoffset: 0 !important;
+    }
+
+    #button_likes_icon.t-like-icon {
+        transition: none;
+    }
+
+    :is(#button_likes, #zen-mode-button) {
+        transition: color var(--duration-quick) var(--ease-hover);
+    }
+
+    :is(
+        .article-link--card,
+        .article-link--related,
+        .bf-row-card,
+        .bf-term-card
+    ) {
+        transition: border-color var(--duration-quick) var(--ease-hover);
+    }
+
+    :is(.bf-code-copy-btn, .bf-share-btn) {
+        transition:
+            opacity var(--duration-quick) var(--ease-hover),
+            border-color var(--duration-quick) var(--ease-hover),
+            color var(--duration-quick) var(--ease-hover),
+            background-color var(--duration-quick) var(--ease-hover);
+    }
+
+    :is(.bf-code-copy-tip, .bf-share-tip),
+    :is(.bf-code-copy-btn, .bf-share-btn):is([data-copied], [data-failed])
+        + :is(.bf-code-copy-tip, .bf-share-tip) {
+        filter: none;
+        transform: var(--tip-rest);
+        transition: opacity var(--duration-quick) var(--ease-hover);
+    }
+}
+
+@media (forced-colors: active) {
+    :is(
+        .bf-code-copy-btn,
+        .bf-code-copy-tip,
+        .bf-share-tip,
+        details.bf-disclosure
+    ) {
+        border: 1px solid CanvasText;
+    }
+
+    .bf-series__current {
+        outline: 1px solid Highlight;
+    }
 }

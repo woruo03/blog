@@ -15,6 +15,9 @@
   {{ partial "head/boot-script.html" . }}
   {{ partial "head/social.html" $headCtx }}
   {{ partial "head/styles.html" . }}
+  {{ if and .IsPage (ne .Layout "simple") }}
+    <link rel="expect" href="#single_header" blocking="render">
+  {{ end }}
   {{ partial "head/scripts.html" . }}
   {{ partial "vendor.html" . }}
 
@@ -41,6 +44,29 @@
   {{ if templates.Exists "partials/extend-head-uncached.html" }}
     {{ partial "extend-head-uncached.html" . }}
   {{ end }}
+
+  {{/* Speculation Rules: 温和同源预取静态页面（不预渲染，避免副作用与额外带宽开销） */}}
+  <script type="speculationrules">
+    {
+      "tag": "blog-nav-prefetch",
+      "prefetch": [
+        {
+          "where": {
+            "and": [
+              { "href_matches": "/*" },
+              { "not": { "href_matches": "/api/*" } },
+              { "not": { "href_matches": "/*.xml" } },
+              { "not": { "href_matches": "/*.json" } },
+              { "not": { "href_matches": "/*.txt" } },
+              { "not": { "selector_matches": "[download]" } },
+              { "not": { "selector_matches": "[rel~=nofollow]" } }
+            ]
+          },
+          "eagerness": "moderate"
+        }
+      ]
+    }
+  </script>
 
   {{/* Advertisement */}}
   {{ with .Site.Params.advertisement.adsense }}

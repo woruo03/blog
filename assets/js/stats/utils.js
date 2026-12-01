@@ -1,7 +1,12 @@
 // assets/js/stats/utils.js
-// 前端统计公共基础工具：本地存储、匿名指纹、安全请求与骨架屏渲染
+// 前端统计公共基础工具：本地存储、匿名指纹、安全请求、骨架屏柔显与细腻数字变动 (36-number-subtle-change)
 
 const numFormat = new Intl.NumberFormat();
+const statCleanupTimers = new WeakMap();
+const reducedMotionMq =
+    typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
 
 export const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
 
@@ -10,6 +15,18 @@ export const isBot =
     /bot|crawler|spider|slurp|headless/i.test(navigator.userAgent) ||
     Boolean(document.documentElement.getAttribute("webdriver")) ||
     Boolean(window._phantom || window.__nightmare || window.callPhantom);
+
+export function prefersReducedMotion() {
+    return Boolean(reducedMotionMq?.matches);
+}
+
+export function parseCssMs(raw, fallback) {
+    const str = String(raw || "").trim();
+    if (!str) return fallback;
+    const val = parseFloat(str);
+    if (!Number.isFinite(val)) return fallback;
+    return str.endsWith("ms") ? val : str.endsWith("s") ? val * 1000 : val;
+}
 
 export function getStorage(key) {
     try {
@@ -68,16 +85,76 @@ export function formatNum(n) {
     return numFormat.format(typeof n === "number" ? n : parseInt(n, 10) || 0);
 }
 
-export function unpulse(el, text) {
+export function unpulse(el, text, { animate = false, dir = 1 } = {}) {
     if (!el) return;
-    el.textContent = text;
-    el.classList.remove(
-        "animate-pulse",
-        "text-transparent",
-        "bg-neutral-300",
-        "dark:bg-neutral-600",
+
+    const isInitialReveal = el.getAttribute("aria-busy") === "true";
+    if (isInitialReveal) {
+        el.textContent = text;
+        el.dataset.statValue = text;
+        el.classList.remove(
+            "animate-pulse",
+            "text-transparent",
+            "bg-neutral-300",
+            "dark:bg-neutral-600",
+        );
+        el.classList.add("bf-stat-revealed");
+        el.setAttribute("aria-busy", "false");
+        return;
+    }
+
+    const prev = el.dataset.statValue ?? el.textContent.trim();
+    clearTimeout(statCleanupTimers.get(el));
+
+    if (!animate || prev === text || prefersReducedMotion()) {
+        el.classList.remove("is-animating");
+        el.textContent = text;
+        el.dataset.statValue = text;
+        return;
+    }
+
+    const sameLength = prev.length === text.length;
+    el.classList.add("t-subtle-number");
+    el.style.setProperty("--subtle-dir", dir >= 0 ? "1" : "-1");
+    el.classList.remove("is-animating");
+    el.replaceChildren();
+
+    [...text].forEach((ch, i) => {
+        if (sameLength && prev[i] === ch) {
+            el.append(ch);
+            return;
+        }
+        const slot = document.createElement("span");
+        slot.className = "t-subtle-slot";
+        if (sameLength) {
+            const oldSpan = document.createElement("span");
+            oldSpan.className = "t-subtle-old";
+            oldSpan.setAttribute("aria-hidden", "true");
+            oldSpan.textContent = prev[i];
+            slot.appendChild(oldSpan);
+        }
+        const freshSpan = document.createElement("span");
+        freshSpan.className = "t-subtle-new";
+        freshSpan.textContent = ch;
+        slot.appendChild(freshSpan);
+        el.appendChild(slot);
+    });
+
+    el.dataset.statValue = text;
+    void el.offsetHeight;
+    el.classList.add("is-animating");
+
+    const dur = parseCssMs(
+        getComputedStyle(el).getPropertyValue("--subtle-dur"),
+        300,
     );
-    el.setAttribute("aria-busy", "false");
+    statCleanupTimers.set(
+        el,
+        window.setTimeout(() => {
+            el.classList.remove("is-animating");
+            el.textContent = text;
+        }, dur + 40),
+    );
 }
 
 export function safeFetch(url, options = {}) {

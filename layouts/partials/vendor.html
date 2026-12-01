@@ -8,6 +8,7 @@
   {{ $mermaidLazy := resources.Get "js/mermaid-lazy.js" | resources.Minify | resources.Fingerprint $alg }}
   <script
     defer
+    fetchpriority="low"
     src="{{ $mermaidLazy.RelPermalink }}"
     integrity="{{ $mermaidLazy.Data.Integrity }}"
     data-mermaid-src="{{ $mermaidJS.RelPermalink }}"
@@ -19,17 +20,17 @@
   {{ $chartLib := resources.Get "lib/chart/chart.min.js" }}
   {{ $chartConfig := resources.Get "js/chart.js" | resources.Minify }}
   {{ $chartJS := slice $chartLib $chartConfig | resources.Concat "js/chart.bundle.js" | resources.Fingerprint $alg }}
-  <script defer type="text/javascript" src="{{ $chartJS.RelPermalink }}" integrity="{{ $chartJS.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $chartJS.RelPermalink }}" integrity="{{ $chartJS.Data.Integrity }}"></script>
 {{ end }}
 
 {{/* KaTeX */}}
 {{ if .Page.HasShortcode "katex" }}
   {{ $katexCSS := resources.Get "lib/katex/katex.min.css" | resources.Fingerprint $alg }}
-  <link type="text/css" rel="stylesheet" href="{{ $katexCSS.RelPermalink }}" integrity="{{ $katexCSS.Data.Integrity }}">
+  <link rel="stylesheet" href="{{ $katexCSS.RelPermalink }}" integrity="{{ $katexCSS.Data.Integrity }}">
   {{ $katexLib := resources.Get "lib/katex/katex.min.js" }}
   {{ $katexRenderLib := resources.Get "lib/katex/auto-render.min.js" }}
   {{ $katexJS := slice $katexLib $katexRenderLib | resources.Concat "js/katex.bundle.js" | resources.Fingerprint $alg }}
-  <script defer type="text/javascript" src="{{ $katexJS.RelPermalink }}" integrity="{{ $katexJS.Data.Integrity }}" id="katex-render"></script>
+  <script defer src="{{ $katexJS.RelPermalink }}" integrity="{{ $katexJS.Data.Integrity }}" id="katex-render"></script>
   {{- range resources.Match "lib/katex/fonts/*" -}}
     {{- .Publish -}}
   {{- end -}}
@@ -46,27 +47,27 @@
 {{/* Packery */}}
 {{ if .Page.HasShortcode "gallery" }}
   {{ $galleryCSS := resources.Get "css/components/gallery.css" | resources.Fingerprint $alg }}
-  <link type="text/css" rel="stylesheet" href="{{ $galleryCSS.RelPermalink }}" integrity="{{ $galleryCSS.Data.Integrity }}">
+  <link rel="stylesheet" href="{{ $galleryCSS.RelPermalink }}" integrity="{{ $galleryCSS.Data.Integrity }}">
   {{ $packeryLib := resources.Get "lib/packery/packery.pkgd.min.js" | resources.Fingerprint $alg }}
-  <script defer type="text/javascript" src="{{ $packeryLib.RelPermalink }}" integrity="{{ $packeryLib.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $packeryLib.RelPermalink }}" integrity="{{ $packeryLib.Data.Integrity }}"></script>
   {{ $jsShortcodeGallery := resources.Get "js/shortcodes/gallery.js" | resources.Minify | resources.Fingerprint $alg }}
-  <script defer type="text/javascript" src="{{ $jsShortcodeGallery.RelPermalink }}" integrity="{{ $jsShortcodeGallery.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $jsShortcodeGallery.RelPermalink }}" integrity="{{ $jsShortcodeGallery.Data.Integrity }}"></script>
 {{ end }}
 
 {{/* tw-elements */}}
 {{ if or (.Page.HasShortcode "carousel") (.Page.HasShortcode "timeline") }}
   {{ $carouselCSS := resources.Get "css/components/carousel.css" | resources.Fingerprint $alg }}
-  <link type="text/css" rel="stylesheet" href="{{ $carouselCSS.RelPermalink }}" integrity="{{ $carouselCSS.Data.Integrity }}">
+  <link rel="stylesheet" href="{{ $carouselCSS.RelPermalink }}" integrity="{{ $carouselCSS.Data.Integrity }}">
   {{ $twelementsLib := resources.Get "lib/tw-elements/index.min.js" | resources.Fingerprint $alg }}
-  <script defer type="text/javascript" src="{{ $twelementsLib.RelPermalink }}" integrity="{{ $twelementsLib.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $twelementsLib.RelPermalink }}" integrity="{{ $twelementsLib.Data.Integrity }}"></script>
 {{ end }}
 
 {{/* youtubeLite */}}
 {{ if .Page.HasShortcode "youtubeLite" }}
   {{ $youtubeLiteCSS := resources.Get "lib/lite-youtube-embed/lite-yt-embed.css" | resources.Fingerprint $alg }}
-  <link type="text/css" rel="stylesheet" href="{{ $youtubeLiteCSS.RelPermalink }}" integrity="{{ $youtubeLiteCSS.Data.Integrity }}">
+  <link rel="stylesheet" href="{{ $youtubeLiteCSS.RelPermalink }}" integrity="{{ $youtubeLiteCSS.Data.Integrity }}">
   {{ $youtubeLiteLib := resources.Get "lib/lite-youtube-embed/lite-yt-embed.js" | resources.Fingerprint $alg }}
-  <script defer type="text/javascript" src="{{ $youtubeLiteLib.RelPermalink }}" integrity="{{ $youtubeLiteLib.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $youtubeLiteLib.RelPermalink }}" integrity="{{ $youtubeLiteLib.Data.Integrity }}"></script>
 {{ end }}
 
 {{/* Repo cards */}}

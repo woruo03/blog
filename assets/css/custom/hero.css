@@ -8,18 +8,14 @@
 
 html[data-hero-bg="off"] #hero,
 html[data-hero-bg="off"] #hero-background,
-html[data-hero-bg="off"] #background-blur {
-    display: none !important;
-}
-
-html[data-hero-banner="basic"] #hero,
-html[data-hero-banner="big"] #hero {
+html[data-hero-bg="off"] #background-blur,
+html:is([data-hero-banner="basic"], [data-hero-banner="big"]) #hero {
     display: none !important;
 }
 
 .bf-hero-bg-img {
     opacity: var(--bf-hero-bg-opacity, 0.5);
-    transition: opacity 150ms ease-out;
+    transition: opacity var(--duration-quick) var(--ease-out);
 }
 
 /* 封面裁剪焦点：由 front matter imagePosition / imagePositionMobile 注入的 CSS 变量驱动 */
@@ -28,34 +24,35 @@ html[data-hero-banner="big"] #hero {
     object-position: var(--bf-hero-pos, 50% 50%);
 }
 
-/* 与 Blowfish 切换移动菜单的 md 断点 (768px) 保持一致 */
-@media (width < 48rem) {
+/* 与 Blowfish 切换移动菜单的 md 断点 (853px) 保持一致 */
+@media (width < 853px) {
     .bf-hero-bg-img {
         object-position: var(--bf-hero-pos-mobile, var(--bf-hero-pos, 50% 50%));
     }
 }
 
 .bf-hero-bg-scrim {
+    --bf-hero-scrim-rgb: var(--color-neutral);
+    --bf-hero-scrim-top: 0.12;
+    --bf-hero-scrim-mid: 0.42;
+    --bf-hero-scrim-bot: 0.92;
     background: linear-gradient(
         to bottom,
-        rgba(var(--color-neutral), 0.12) 0%,
-        rgba(var(--color-neutral), 0.42) 55%,
-        rgba(var(--color-neutral), 0.92) 100%
+        rgba(var(--bf-hero-scrim-rgb), var(--bf-hero-scrim-top)) 0%,
+        rgba(var(--bf-hero-scrim-rgb), var(--bf-hero-scrim-mid)) 55%,
+        rgba(var(--bf-hero-scrim-rgb), var(--bf-hero-scrim-bot)) 100%
     );
 }
 
 html.dark .bf-hero-bg-scrim {
-    background: linear-gradient(
-        to bottom,
-        rgba(var(--color-neutral-800), 0.14) 0%,
-        rgba(var(--color-neutral-800), 0.48) 55%,
-        rgba(var(--color-neutral-800), 0.94) 100%
-    );
+    --bf-hero-scrim-rgb: var(--color-neutral-800);
+    --bf-hero-scrim-top: 0.14;
+    --bf-hero-scrim-mid: 0.48;
+    --bf-hero-scrim-bot: 0.94;
 }
 
 /* 前景封面模式 (basic / big) */
-html[data-hero-banner="basic"] .bf-hero-banner,
-html[data-hero-banner="big"] .bf-hero-banner {
+html:is([data-hero-banner="basic"], [data-hero-banner="big"]) .bf-hero-banner {
     display: block;
     margin: 1.25rem 0 0;
 }
@@ -70,7 +67,7 @@ html[data-hero-banner="basic"] .bf-hero-banner__frame {
     border-radius: 0.75rem;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 853px) {
     html[data-hero-banner="basic"] .bf-hero-banner__frame {
         height: 14rem;
     }
@@ -96,8 +93,10 @@ html[data-hero-banner="big"] .bf-hero-banner__caption {
     margin-top: 0.5rem;
 }
 
-html[data-hero-banner="big"] .bf-hero-banner__caption a:hover {
-    text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+    html[data-hero-banner="big"] .bf-hero-banner__caption a:hover {
+        text-decoration: underline;
+    }
 }
 
 /* 现代原生 CSS Scroll-Driven Animation：合成层驱动背景渐隐 */

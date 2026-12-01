@@ -2,14 +2,14 @@
    内容扩展组件（TypeIt / Giscus / Mermaid）与全局无障碍兜底
    ============================================================ */
 
-/* 1. 打字机组件防抖占位（消除 CLS 高度跳变） */
+/* 1. 打字机组件防抖占位（消除 CLS 高度跳变，与 Blowfish sm: 640px 对齐） */
 .typeit-quote {
     display: block !important;
     min-height: 4.5rem;
     line-height: 1.4 !important;
 }
 
-@media (width < 40rem) {
+@media (width < 640px) {
     .typeit-quote {
         min-height: 5.5rem;
     }
@@ -18,13 +18,26 @@
 /* 2. Giscus 评论区推迟离屏渲染（仅约束块级高度，避免误限制内联宽度） */
 .giscus {
     content-visibility: auto;
-    contain-intrinsic-block-size: auto 400px;
+    contain-intrinsic-block-size: auto 25rem;
 }
 
-/* 3. Mermaid 防溢出与暗色模式连线标签对比度修复 (WCAG AA >= 4.5:1) */
+/* 3. Mermaid 防溢出、柔和渲染显现与暗色模式连线标签对比度修复 (WCAG AA >= 4.5:1) */
 pre.mermaid {
     max-width: 100%;
     overflow-x: auto;
+    transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+@media (scripting: enabled) {
+    pre.mermaid:not([data-processed="true"]) {
+        opacity: 0.45;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    pre.mermaid {
+        transition: none;
+    }
 }
 
 html.dark .mermaid .edgeLabel,
@@ -39,18 +52,24 @@ html.dark .mermaid .edgeLabel rect {
     fill: #334155 !important;
 }
 
-/* 4. 统一键盘焦点无障碍环（移除鼠标点击白框，亮/暗/高对比模式共用单一选择器） */
-:root {
-    --bf-focus-ring: rgb(var(--color-primary-500));
-}
-
-:root.dark {
-    --bf-focus-ring: rgb(var(--color-primary-400));
+/* 4. 统一键盘焦点无障碍环（0 优先级基线，不覆盖组件定制 outline-offset） */
+:where(
+    a:any-link,
+    button,
+    summary,
+    input[type="range"],
+    select,
+    textarea,
+    [tabindex]:not([tabindex="-1"])
+):focus-visible {
+    outline: 2px solid var(--bf-focus-ring);
+    outline-offset: 2px;
 }
 
 :is(
     #button_likes,
     #zen-mode-button,
+    #scroll-to-top a,
     .bf-mobile-menu-icon,
     .bf-settings-select,
     dialog.bf-a11y-dialog button
@@ -59,15 +78,6 @@ html.dark .mermaid .edgeLabel rect {
     box-shadow: none;
 }
 
-:is(
-    #button_likes,
-    #zen-mode-button,
-    .bf-mobile-menu-icon,
-    .bf-share-btn,
-    .bf-settings-range,
-    .bf-settings-select,
-    dialog.bf-a11y-dialog button
-):focus-visible,
 :is(.ios-toggle, .bf-settings-segment-option):has(input:focus-visible) {
     outline: 2px solid var(--bf-focus-ring);
     outline-offset: 2px;
@@ -77,28 +87,10 @@ html.dark .mermaid .edgeLabel rect {
     border-radius: 0.25rem;
 }
 
-/* 5. 高对比度强制配色模式适配 */
+/* 5. 高对比度强制配色模式全局兜底（不含 ::picker(select) 避免 Firefox/Safari 整条失效） */
 @media (forced-colors: active) {
-    :root {
-        --bf-focus-ring: Highlight;
-    }
-
-    dialog.bf-a11y-dialog,
-    .bf-settings-segment,
-    .bf-settings-select,
-    .bf-settings-select::picker(select),
-    .bf-settings-reset,
-    .bf-share-tip {
+    #scroll-to-top a {
         border: 1px solid CanvasText;
-    }
-
-    .bf-settings-segment-option:has(input:checked),
-    .bf-settings-select option:checked {
-        outline: 2px solid Highlight;
-    }
-
-    .bf-scheme-dot {
-        border-color: CanvasText;
     }
 
     .bf-draft-badge {

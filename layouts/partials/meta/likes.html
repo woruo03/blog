@@ -16,20 +16,29 @@
           id="button_likes"
           type="button"
           data-post-id="{{ $id }}"
+          data-liked="false"
           data-title-like="{{ i18n "article.like" | default "点赞" }}"
           data-title-liked="{{ i18n "article.liked" | default "已赞 (再次点击取消)" }}"
           aria-pressed="false"
           title="{{ i18n "article.like" | default "点赞" }}"
-          class="article-meta-stat group gap-1 text-neutral-500 dark:text-neutral-400 transition-colors cursor-pointer select-none px-1.5 py-0.5 rounded">
-          <span id="button_likes_icon" class="icon icon-heart transition-transform duration-200" aria-hidden="true">
-            <span id="button_likes_heart" class="hidden">{{ partial "icon.html" "heart" }}</span>
-            <span id="button_likes_empty_heart">{{ partial "icon.html" "heart-empty" }}</span>
+          class="article-meta-stat t-like group gap-1 text-neutral-500 dark:text-neutral-400 cursor-pointer select-none px-1.5 py-0.5 rounded">
+          <span id="button_likes_icon" class="icon icon-heart t-like-icon" aria-hidden="true">
+            <svg
+              class="t-like-heart"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572" />
+            </svg>
+            <span class="t-like-particles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
           </span>
           <span id="button_likes_label" class="sr-only">{{ i18n "article.like" | default "点赞" }} </span>
           <span
             id="likes_{{ $id }}"
             class="animate-pulse inline-block text-transparent rounded bg-neutral-300 dark:bg-neutral-600 select-none leading-none"
-            title="{{ i18n "article.likes" | default "点赞数" }}"
             aria-busy="true"
             >0</span
           >

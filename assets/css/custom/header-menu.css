@@ -1,5 +1,5 @@
 /* ============================================================
-   固定磨砂顶栏 (fixed-fill-blur) 对齐、顶栏控件与移动端下拉菜单
+   固定磨砂顶栏 (fixed-fill-blur) 对齐、顶栏控件、下拉菜单与面包屑
    ============================================================ */
 
 /* 1. 顶部占位高度与实际导航栏 (~60px) 精确匹配 */
@@ -7,7 +7,7 @@ header .header-spacer {
     height: 3.75rem;
 }
 
-/* 2. 顶栏容器内边距与最大宽度与全局 body 容器同步（--bf-header-gutter 同时供移动下拉菜单计算对称宽度） */
+/* 2. 顶栏容器内边距与最大宽度与全局 body 容器同步（与 Blowfish md: 853px 严格对齐） */
 header .header-container {
     --bf-header-gutter: 1.5rem;
     padding-inline: var(--bf-header-gutter) !important;
@@ -24,7 +24,7 @@ header .header-container > .main-menu {
     }
 }
 
-@media (min-width: 768px) {
+@media (min-width: 853px) {
     header .header-container {
         --bf-header-gutter: 6rem;
     }
@@ -43,21 +43,30 @@ header .header-container > .main-menu {
     }
 }
 
-/* 3. 顶栏滚动显隐（CSS Scroll-Driven Animation）与禁用模糊时的实底降级 */
-@supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
-    @keyframes bf-menu-blur-scroll {
-        from {
-            opacity: 0;
+/* 3. 顶栏滚动显隐（CSS Scroll-Driven Animation）与禁用模糊/减弱动态降级 */
+@media (prefers-reduced-motion: no-preference) {
+    @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        @keyframes bf-menu-blur-scroll {
+            from {
+                opacity: 0;
+            }
+            to {
+                opacity: 1;
+            }
         }
-        to {
-            opacity: 1;
+
+        #menu-blur {
+            animation: bf-menu-blur-scroll auto linear both;
+            animation-timeline: scroll(root block);
+            animation-range: 0px 80px;
         }
     }
+}
 
+@media (prefers-reduced-motion: reduce) {
     #menu-blur {
-        animation: bf-menu-blur-scroll auto linear both;
-        animation-timeline: scroll(root block);
-        animation-range: 0px 80px;
+        animation: none;
+        opacity: 1 !important;
     }
 }
 
@@ -74,17 +83,73 @@ html.dark[data-disable-blur="true"] #menu-blur {
     border-bottom-color: rgba(var(--color-neutral-700), 0.7);
 }
 
-/* 4. 顶栏右侧工具控件微调 */
-#desktop-a11y-toggle {
-    opacity: 0.8;
-    transition:
-        opacity 150ms ease-out,
-        color 150ms ease-out;
+/* 4. 顶栏交互控件、触控命中区、按压反馈与主题图标切换（消费 motion-tokens.css 原语） */
+.bf-nav-link,
+.bf-breadcrumb-link {
+    transition: color var(--duration-quick) var(--ease-hover);
 }
 
-#desktop-a11y-toggle:hover,
-#desktop-a11y-toggle:focus-visible {
+.bf-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+:is(
+    .bf-header-icon-btn,
+    .bf-search-btn,
+    .bf-mobile-menu-close,
+    .bf-mobile-submenu-toggle,
+    .bf-mobile-menu-icon
+) {
+    transition:
+        color var(--duration-quick) var(--ease-hover),
+        border-color var(--duration-quick) var(--ease-hover),
+        background-color var(--duration-quick) var(--ease-hover),
+        opacity var(--duration-quick) var(--ease-hover),
+        transform var(--duration-press) var(--ease-out);
+}
+
+.bf-header-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    border-radius: 0.5rem;
+}
+
+.bf-mobile-header-btn {
+    min-inline-size: 2.5rem;
+    min-block-size: 2.5rem;
+    border-radius: 0.625rem;
+}
+
+.mobile-header-row {
+    margin-inline-end: -0.5rem;
+}
+
+#desktop-a11y-toggle {
+    opacity: 0.85;
+}
+
+#desktop-a11y-toggle:is([aria-expanded="true"], :focus-visible) {
     opacity: 1;
+}
+
+.bf-search-btn {
+    position: relative;
+    margin-inline-start: 0.375rem;
+}
+
+/* 触控平板等粗指针设备通过透明伪元素纵向扩充至 44px 点击热区 (WCAG 2.5.5)，保持 26px 纤薄外观 */
+@media (pointer: coarse) {
+    .bf-search-btn::after {
+        content: "";
+        position: absolute;
+        inset-block: -9px;
+        inset-inline: 0;
+    }
 }
 
 /* 预留搜索快捷键徽章宽度，避免 ⌘K 替换为 Ctrl K 时触发顶栏微小位移 */
@@ -94,21 +159,211 @@ html.dark[data-disable-blur="true"] #menu-blur {
     text-align: center;
 }
 
-/* 5. 移动端下拉菜单与底部纯图标工具栏 */
+@media (hover: hover) and (pointer: fine) {
+    .bf-header-icon-btn:hover {
+        background-color: rgba(var(--color-neutral-500), 0.1);
+    }
+
+    #desktop-a11y-toggle:hover {
+        opacity: 1;
+    }
+
+    .bf-mobile-menu-icon:hover {
+        background-color: rgba(var(--color-neutral-500), 0.12);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :is(
+        .bf-header-icon-btn,
+        .bf-search-btn,
+        .bf-mobile-menu-icon,
+        .bf-mobile-menu-close,
+        .bf-mobile-submenu-toggle
+    ):active {
+        transform: scale(var(--scale-press));
+    }
+}
+
+/* 主题日夜图标切换状态（.t-icon-swap 基础样式与减弱动效由 motion-tokens.css 统一提供） */
+.bf-theme-swap .bf-theme-icon--moon,
+html.dark .bf-theme-swap .bf-theme-icon--sun {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+}
+
+.bf-theme-swap .bf-theme-icon--sun,
+html.dark .bf-theme-swap .bf-theme-icon--moon {
+    opacity: 0;
+    filter: blur(var(--icon-swap-blur));
+    transform: scale(var(--icon-swap-start-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bf-theme-swap .bf-theme-icon--sun,
+    html.dark .bf-theme-swap .bf-theme-icon--moon {
+        filter: none;
+        transform: none;
+    }
+}
+
+/* 5. 桌面端嵌套导航下拉菜单（05-menu-dropdown：原点感知、非对称开合、细指针悬停门控） */
+.nested-menu .menuhide {
+    transform-origin: top left;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+        opacity var(--duration-quick) var(--ease-smooth-out),
+        transform var(--duration-quick) var(--ease-smooth-out),
+        visibility 0ms linear var(--duration-quick);
+}
+
+.nested-menu:nth-last-child(-n + 3) .menuhide,
+.mobile-header-row .menuhide,
+[dir="rtl"] .nested-menu .menuhide {
+    transform-origin: top right;
+}
+
+[dir="rtl"] .nested-menu:nth-last-child(-n + 3) .menuhide,
+[dir="rtl"] .mobile-header-row .menuhide {
+    transform-origin: top left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .nested-menu .menuhide {
+        transform: translateY(-4px) scale(var(--scale-medium));
+    }
+}
+
+.nested-menu:focus-within .menuhide {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition:
+        opacity 220ms var(--ease-smooth-out),
+        transform 220ms var(--ease-smooth-out),
+        visibility 0ms linear 0ms;
+}
+
+.nested-menu:focus-within .bf-nav-chevron {
+    transform: scaleY(-1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .nested-menu:hover .menuhide {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+        transition:
+            opacity 220ms var(--ease-smooth-out),
+            transform 220ms var(--ease-smooth-out),
+            visibility 0ms linear 0ms;
+    }
+
+    .nested-menu:hover .bf-nav-chevron {
+        transform: scaleY(-1);
+    }
+}
+
+/* 抵消 Blowfish 编译样式中无条件 .nested-menu:hover .menuhide 在触控设备上的粘滞悬停 */
+@media (hover: none), (pointer: coarse) {
+    .nested-menu:hover:not(:focus-within) .menuhide {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+}
+
+.bf-dropdown-surface,
 #mobile-menu-dialog.mobile-menu-style-dropdown {
-    inset-block-start: calc(100% + 0.5rem);
+    background-color: var(--bf-surface-bg);
+    border-color: var(--bf-surface-border);
+    backdrop-filter: var(--bf-surface-blur);
+    -webkit-backdrop-filter: var(--bf-surface-blur);
+}
+
+/* 6. 移动端下拉菜单遮罩层、菜单面板（05-menu-dropdown / 07-panel-reveal）与子菜单手风琴（21-accordion） */
+.bf-mobile-menu-scrim {
+    position: fixed;
+    inset-block: 4rem 0;
+    inset-inline: 0;
+    z-index: 40;
+    background-color: var(--bf-scrim-bg);
+    backdrop-filter: var(--bf-scrim-blur);
+    -webkit-backdrop-filter: var(--bf-scrim-blur);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+        opacity var(--duration-quick) var(--ease-smooth-out),
+        visibility 0ms linear var(--duration-quick);
+}
+
+#mobile-menu-toggle:checked ~ .bf-mobile-menu-scrim {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+        opacity 220ms var(--ease-smooth-out),
+        visibility 0ms linear 0ms;
+}
+
+#mobile-menu-dialog {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+        opacity var(--duration-quick) var(--ease-smooth-out),
+        transform var(--duration-quick) var(--ease-smooth-out),
+        visibility 0ms linear var(--duration-quick);
+}
+
+#mobile-menu-toggle:checked ~ #mobile-menu-dialog {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition:
+        opacity 240ms var(--ease-smooth-out),
+        transform 240ms var(--ease-smooth-out),
+        visibility 0ms linear 0ms;
+}
+
+#mobile-menu-dialog.mobile-menu-style-dropdown {
+    inset-block-start: calc(100% + 0.375rem);
     inset-inline: var(--bf-header-gutter, 1.5rem);
     inline-size: auto;
     max-block-size: calc(100vh - 5.5rem);
     max-block-size: calc(100dvh - 5.5rem);
     padding: 1.25rem;
-    background-color: rgba(var(--color-neutral), 0.95);
-    border-color: rgba(var(--color-neutral-200), 0.8);
+    transform-origin: top right;
+    box-shadow:
+        0 0 0 1px rgba(15, 23, 42, 0.05),
+        0 18px 40px -12px rgba(15, 23, 42, 0.24);
+}
+
+[dir="rtl"] #mobile-menu-dialog.mobile-menu-style-dropdown {
+    transform-origin: top left;
 }
 
 html.dark #mobile-menu-dialog.mobile-menu-style-dropdown {
-    background-color: rgba(var(--color-neutral-800), 0.95);
-    border-color: rgba(var(--color-neutral-700), 0.8);
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 20px 44px -12px rgba(0, 0, 0, 0.55);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #mobile-menu-dialog.mobile-menu-style-dropdown {
+        transform: translateY(-4px) scale(var(--scale-medium));
+    }
+
+    #mobile-menu-dialog:not(.mobile-menu-style-dropdown) {
+        transform: translateY(12px);
+    }
 }
 
 @media (min-width: 640px) {
@@ -132,18 +387,38 @@ html.dark #mobile-menu-dialog.mobile-menu-style-dropdown {
     padding-inline-end: 3.25rem;
 }
 
-.mobile-menu-style-dropdown .bf-mobile-menu-item {
+.mobile-menu-style-dropdown .bf-mobile-menu-item,
+.mobile-menu-style-dropdown .bf-mobile-menu-toolbar {
     padding-inline: 0;
+}
+
+/* 移动端嵌套子菜单手风琴（21-accordion，复用 motion-tokens.css --acc-* 与 .t-acc-chevron） */
+.bf-mobile-menu-item:has(> input[type="checkbox"]:checked) .bf-mobile-submenu-toggle .t-acc-chevron {
+    transform: scaleY(-1);
+}
+
+.bf-mobile-submenu-panel {
+    transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
+}
+
+.bf-mobile-menu-item > input[type="checkbox"]:checked + .bf-mobile-submenu-panel {
+    transition: grid-template-rows var(--acc-expand) var(--acc-ease);
+}
+
+.bf-mobile-submenu-inner {
+    opacity: 0;
+    transition: opacity var(--acc-collapse) var(--acc-ease);
+}
+
+.bf-mobile-menu-item > input[type="checkbox"]:checked + .bf-mobile-submenu-panel > .bf-mobile-submenu-inner {
+    opacity: 1;
+    transition: opacity var(--acc-expand) var(--acc-ease);
 }
 
 .bf-mobile-menu-toolbar {
     margin-block-start: 1.25rem !important;
     padding-block-start: 0.75rem;
     padding-inline: 0.5rem;
-}
-
-.mobile-menu-style-dropdown .bf-mobile-menu-toolbar {
-    padding-inline: 0;
 }
 
 .bf-mobile-menu-icons {
@@ -163,11 +438,62 @@ html.dark #mobile-menu-dialog.mobile-menu-style-dropdown {
     justify-content: center;
     border-radius: 0.75rem;
     font-size: 1.5rem;
-    transition:
-        color 150ms ease-out,
-        background-color 150ms ease-out;
 }
 
-.bf-mobile-menu-icon:hover {
-    background-color: rgba(var(--color-neutral-500), 0.12);
+/* 7. 面包屑导航链接交互与命中区优化（WCAG 2.5.8，无首屏入场动画） */
+.bf-breadcrumb-link {
+    display: inline-flex;
+    align-items: center;
+    padding-block: 0.25rem;
+    margin-block: -0.25rem;
+    border-radius: 0.25rem;
+    text-underline-offset: 3px;
+    text-decoration-color: rgba(var(--color-neutral-400), 0.7);
+}
+
+html.dark .bf-breadcrumb-link {
+    text-decoration-color: rgb(var(--color-neutral-600));
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .bf-breadcrumb-link:hover {
+        color: rgb(var(--color-primary-600));
+        text-decoration: underline;
+    }
+
+    html.dark .bf-breadcrumb-link:hover {
+        color: rgb(var(--color-primary-400));
+    }
+}
+
+/* 8. 减弱动态偏好与高对比度强制配色守卫 */
+@media (prefers-reduced-motion: reduce) {
+    .nested-menu .menuhide,
+    .bf-mobile-menu-scrim,
+    #mobile-menu-dialog {
+        transform: none;
+        transition:
+            opacity var(--duration-micro) ease,
+            visibility 0ms linear var(--duration-micro);
+    }
+
+    .nested-menu:is(:focus-within, :hover) .menuhide,
+    #mobile-menu-toggle:checked ~ :is(.bf-mobile-menu-scrim, #mobile-menu-dialog) {
+        transform: none;
+        transition:
+            opacity var(--duration-micro) ease,
+            visibility 0ms linear 0ms;
+    }
+
+    .bf-mobile-submenu-panel,
+    .bf-mobile-submenu-inner {
+        transition: none !important;
+    }
+}
+
+@media (forced-colors: active) {
+    .bf-dropdown-surface,
+    #mobile-menu-dialog.mobile-menu-style-dropdown {
+        border: 1px solid CanvasText;
+    }
 }

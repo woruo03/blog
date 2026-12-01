@@ -1,5 +1,5 @@
 <article
-  class="bf-term-card group relative min-w-full overflow-hidden rounded-lg border border-neutral-300/80 bg-white/85 dark:border-neutral-600/80 dark:bg-neutral-900/80">
+  class="bf-term-card t-learn group relative min-w-full overflow-hidden rounded-lg border border-neutral-300/80 bg-white/85 dark:border-neutral-600/80 dark:bg-neutral-900/80">
   <a
     {{ with .Page.Params.externalUrl }}
       href="{{ . }}" target="_blank" rel="external noopener noreferrer"
@@ -7,13 +7,29 @@
       href="{{ .Page.RelPermalink }}"
     {{ end }}
     class="not-prose flex items-center justify-between gap-4 px-5 py-4 text-neutral-800 dark:text-neutral">
-    <span class="bf-term-card__title text-lg font-bold tracking-tight transition-colors">
+    <span class="bf-term-card__title text-lg font-bold tracking-tight">
       {{ .Page.Title | emojify }}
     </span>
-    {{ if site.Params.taxonomy.showTermCount | default true }}
-      <span class="bf-term-card__count shrink-0 rounded-full text-xs font-medium">
-        {{ .Count }} 篇
+    <span class="inline-flex shrink-0 items-center gap-2">
+      {{ if site.Params.taxonomy.showTermCount | default true }}
+        <span class="bf-term-card__count rounded-full text-xs font-medium">
+          {{ .Count }} 篇
+        </span>
+      {{ end }}
+      <span class="t-learn-chevron bf-term-card__chevron" aria-hidden="true">
+        <svg
+          viewBox="0 0 16 16"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round">
+          <path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8" />
+          <path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12" />
+        </svg>
       </span>
-    {{ end }}
+    </span>
   </a>
 </article>

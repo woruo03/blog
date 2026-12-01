@@ -12,7 +12,7 @@
 {{- $cardContentClasses := "" -}}
 
 {{- if $showCards -}}
-  {{- $cardClasses = printf "%s overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-600" $cardClasses -}}
+  {{- $cardClasses = printf "%s bf-row-card overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-600" $cardClasses -}}
   {{- $cardContentClasses = $cardPadding -}}
 {{- else -}}
   {{- $imgWrapperClasses = "thumbnail-shadow md:mr-7" -}}
@@ -35,7 +35,7 @@
         alt="{{ $page.Title }}"
         loading="lazy"
         decoding="async"
-        class="nozoom not-prose absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] {{ if $featureImageHover }}group-hover:scale-[1.03]{{ end }}"
+        class="nozoom not-prose absolute inset-0 h-full w-full object-cover{{ if $featureImageHover }} bf-card-thumb-img--hover{{ end }}"
         {{ with $featureImagePosition }}style="object-position: {{ . | safeCSS }};"{{ end }} />
     </div>
   {{ end }}

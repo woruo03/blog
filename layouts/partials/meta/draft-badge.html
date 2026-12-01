@@ -6,5 +6,5 @@
 {{- $draftLabel := i18n "article.draft" | emojify -}}
 <span class="bf-draft-badge bf-draft-badge--{{ $size }} not-prose" title="{{ $draftLabel }}">
   <span class="bf-draft-badge__icon" aria-hidden="true">{{ partial "icon.html" "draft" }}</span>
-  <span class="bf-draft-badge__label">{{ $draftLabel }}</span>
+  <span class="sr-only">{{ $draftLabel }}</span>
 </span>

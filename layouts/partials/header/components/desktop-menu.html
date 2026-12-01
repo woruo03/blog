@@ -1,51 +1,79 @@
 {{- $currentPath := .RelPermalink -}}
 {{- $highlight := .Site.Params.highlightCurrentMenuArea | default false -}}
+{{- $iconLinks := slice -}}
 <nav aria-label="{{ i18n "nav.main_menu" }}" class="flex items-center gap-x-5 h-12">
   {{ if .Site.Menus.main }}
     {{ range .Site.Menus.main }}
-      {{ template "DesktopMenu" (dict "item" . "currentPath" $currentPath "highlight" $highlight) }}
+      {{- if and .Pre (not .Name) (not .HasChildren) -}}
+        {{- $iconLinks = $iconLinks | append . -}}
+      {{- else -}}
+        {{ template "DesktopMenu" (dict "item" . "currentPath" $currentPath "highlight" $highlight) }}
+      {{- end -}}
     {{ end }}
   {{ end }}
 
   {{ partial "header/components/translations.html" . }}
 
-  {{ if .Site.Params.footer.showAppearanceSwitcher | default false }}
-    <div class="flex items-center">
-      <button
-        id="appearance-switcher"
-        aria-label="{{ i18n "footer.dark_appearance" }}"
-        type="button"
-        class="text-sm bf-icon-color-hover"
-        title="{{ i18n "footer.dark_appearance" }}">
-        <div class="flex items-center justify-center dark:hidden">
-          {{ partial "icon.html" "moon" }}
-        </div>
-        <div class="items-center justify-center hidden dark:flex">
-          {{ partial "icon.html" "sun" }}
-        </div>
-      </button>
+  {{- $hasAppearance := .Site.Params.footer.showAppearanceSwitcher | default false -}}
+  {{- $hasA11y := .Site.Params.enableA11y | default false -}}
+  {{- $hasSearch := .Site.Params.enableSearch | default false -}}
+  {{ if or $iconLinks $hasAppearance $hasA11y $hasSearch }}
+    <div class="bf-header-actions t-tt-group" data-tt-placement="bottom">
+      {{ range $iconLinks }}
+        {{- $isActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
+        {{- $tip := or .Title .Pre -}}
+        <a
+          href="{{ .URL }}"
+          {{ if or (strings.HasPrefix .URL "http:" ) (strings.HasPrefix .URL "https:" ) }}
+            target="_blank"
+            rel="noopener noreferrer"
+          {{ end }}
+          {{ if $isActive }}aria-current="page"{{ end }}
+          class="bf-header-icon-btn bf-icon-color-hover t-tt-trigger"
+          aria-label="{{ $tip }}"
+          data-tooltip="{{ $tip }}">
+          {{ partial "icon.html" .Pre }}
+        </a>
+      {{ end }}
+
+      {{ if $hasAppearance }}
+        <button
+          id="appearance-switcher"
+          aria-label="{{ i18n "footer.dark_appearance" }}"
+          data-tooltip="{{ i18n "footer.dark_appearance" }}"
+          type="button"
+          class="bf-header-icon-btn bf-icon-color-hover t-tt-trigger text-sm">
+          <span class="t-icon-swap bf-theme-swap" aria-hidden="true">
+            <span class="t-icon bf-theme-icon--moon">{{ partial "icon.html" "moon" }}</span>
+            <span class="t-icon bf-theme-icon--sun">{{ partial "icon.html" "sun" }}</span>
+          </span>
+        </button>
+      {{ end }}
+
+      {{ if $hasA11y }}
+        {{ partial "header/components/a11y.html" (dict "prefix" "desktop-" "part" "button") }}
+      {{ end }}
+
+      {{ if $hasSearch }}
+        <button
+          id="search-button"
+          type="button"
+          class="bf-search-btn t-tt-trigger flex items-center gap-2 rounded-lg border bf-border-color bf-border-color-hover bg-neutral-100/50 px-2 py-1 text-sm text-neutral-500 hover:text-primary-600 dark:bg-neutral-800/50 dark:text-neutral-400 dark:hover:text-primary-400"
+          data-tooltip="{{ i18n "search.open_button_title" }}">
+          {{ partial "icon.html" "search" }}
+          <span class="sr-only">{{ i18n "search.open_button_title" }}</span>
+          <kbd
+            id="search-shortcut-hint"
+            aria-hidden="true"
+            class="pointer-events-none font-sans text-xs text-neutral-500 dark:text-neutral-400">
+            ⌘K
+          </kbd>
+        </button>
+      {{ end }}
     </div>
-  {{ end }}
-
-  {{ if .Site.Params.enableA11y | default false }}
-    {{ partial "header/components/a11y.html" (dict "prefix" "desktop-") }}
-  {{ end }}
-
-  {{ if .Site.Params.enableSearch | default false }}
-    <button
-      id="search-button"
-      type="button"
-      class="flex items-center gap-2 rounded-lg border bf-border-color bf-border-color-hover bg-neutral-100/50 px-2 py-1 text-sm text-neutral-500 transition-colors hover:text-primary-600 dark:bg-neutral-800/50 dark:text-neutral-400 dark:hover:text-primary-400"
-      title="{{ i18n "search.open_button_title" }}">
-      {{ partial "icon.html" "search" }}
-      <span class="sr-only">{{ i18n "search.open_button_title" }} </span>
-      <kbd
-        id="search-shortcut-hint"
-        aria-hidden="true"
-        class="pointer-events-none font-sans text-xs text-neutral-500 dark:text-neutral-400">
-        ⌘K
-      </kbd>
-    </button>
+    {{ if $hasA11y }}
+      {{ partial "header/components/a11y.html" (dict "prefix" "desktop-" "part" "dialog") }}
+    {{ end }}
   {{ end }}
 </nav>
 
@@ -71,7 +99,7 @@
             {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}
             aria-haspopup="true"
             aria-expanded="false"
-            class="flex items-center text-sm font-medium bf-icon-color-hover"
+            class="bf-nav-link flex items-center gap-1 text-sm font-medium bf-icon-color-hover"
             title="{{ .Title }}">
             {{ if .Pre }}
               <span {{ if and .Pre .Name }}class="mr-1"{{ end }}>
@@ -81,13 +109,13 @@
             <span class="text-sm font-medium break-normal{{ if $isActive }} active{{ end }}">
               {{ .Name | markdownify }}
             </span>
-            <span>
+            <span class="t-acc-chevron bf-nav-chevron" aria-hidden="true">
               {{ partial "icon.html" "chevron-down" }}
             </span>
           </a>
         </div>
         <div class="menuhide">
-          <div class="p-5 mt-2 rounded-xl border border-neutral-200/80 bg-neutral/95 shadow-2xl shadow-neutral-900/20 dark:border-neutral-700/80 dark:bg-neutral-800/95">
+          <div class="bf-dropdown-surface p-4 mt-2 rounded-xl border shadow-2xl shadow-neutral-900/20">
             <div class="flex flex-col space-y-3">
               {{ range .Children }}
                 {{- $childActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
@@ -99,7 +127,7 @@
                   {{ end }}
                   {{ if $childActive }}aria-current="page"{{ end }}
                   {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}
-                  class="flex items-center bf-icon-color-hover">
+                  class="bf-nav-link flex items-center bf-icon-color-hover">
                   {{ if .Pre }}
                     <span {{ if and .Pre .Name }}class="mr-1"{{ end }}>
                       {{ partial "icon.html" .Pre }}
@@ -122,7 +150,7 @@
           rel="noopener noreferrer"
         {{ end }}
         {{ if $isActive }}aria-current="page"{{ end }}
-        class="flex items-center bf-icon-color-hover"
+        class="bf-nav-link flex items-center bf-icon-color-hover"
         {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}
         title="{{ .Title }}">
         {{ if .Pre }}

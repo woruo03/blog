@@ -2,58 +2,102 @@
   {{- $imgObj := .imgObj -}}
   {{- $src := .src -}}
   {{- $alt := .alt -}}
+  {{- $title := .title | default "" -}}
   {{- $width := .width -}}
   {{- $height := .height -}}
+  {{- $loading := .loading | default "lazy" -}}
+  {{- $fetchpriority := .fetchpriority | default "" -}}
+  {{- if and (not $width) $imgObj }}{{ $width = $imgObj.Width }}{{ end -}}
+  {{- if and (not $height) $imgObj }}{{ $height = $imgObj.Height }}{{ end -}}
   <img
     class="my-0 rounded-md"
-    loading="lazy"
+    loading="{{ $loading }}"
+    {{- with $fetchpriority }} fetchpriority="{{ . }}"{{ end }}
     decoding="async"
     alt="{{ $alt }}"
+    {{- with $title }} title="{{ . }}"{{ end }}
     src="{{ $src }}"
-    {{- if $imgObj }}
-      {{- with $imgObj.Width }} width="{{ . }}"{{ end }}
-      {{- with $imgObj.Height }} height="{{ . }}"{{ end }}
-    {{- else }}
-      {{- with $width }} width="{{ . }}"{{ end }}
-      {{- with $height }} height="{{ . }}"{{ end }}
-    {{- end }}>
+    {{- with $width }} width="{{ . }}"{{ end }}
+    {{- with $height }} height="{{ . }}"{{ end }}>
 {{- end -}}
 
 {{- define "RenderImageResponsive" -}}
   {{- $imgObj := .imgObj -}}
   {{- $alt := .alt -}}
+  {{- $title := .title | default "" -}}
+  {{- $width := .width | default $imgObj.Width -}}
+  {{- $height := .height | default $imgObj.Height -}}
+  {{- $loading := .loading | default "lazy" -}}
+  {{- $fetchpriority := .fetchpriority | default "" -}}
   {{- $originalWidth := $imgObj.Width -}}
+  {{- $subType := lower $imgObj.MediaType.SubType -}}
+  {{- $isWebP := eq $subType "webp" -}}
+  {{- $sizes := "(min-width: 1024px) 56rem, calc(100vw - 3rem)" -}}
 
-  {{- $img800 := $imgObj -}}
-  {{- with try ($imgObj.Resize "800x") -}}
-    {{- with .Value }}{{ $img800 = . }}{{ end -}}
+  {{- $targetWidths := slice -}}
+  {{- range slice 480 800 1280 -}}
+    {{- if gt $originalWidth . -}}
+      {{- $targetWidths = $targetWidths | append . -}}
+    {{- end -}}
   {{- end -}}
-  {{- $imgMax := $imgObj -}}
-  {{- $maxWidth := $originalWidth -}}
-  {{- if gt $originalWidth 1280 -}}
-    {{- with try ($imgObj.Resize "1280x") -}}
-      {{- with .Value -}}
-        {{- $imgMax = . -}}
-        {{- $maxWidth = 1280 -}}
+  {{- if le $originalWidth 1280 -}}
+    {{- $targetWidths = $targetWidths | append $originalWidth -}}
+  {{- end -}}
+
+  {{- $fallbackEntries := slice -}}
+  {{- $webpEntries := slice -}}
+  {{- $fallbackDefault := $imgObj -}}
+
+  {{- range $w := $targetWidths -}}
+    {{- $resized := "" -}}
+    {{- if eq $w $originalWidth -}}
+      {{- $resized = $imgObj -}}
+    {{- else -}}
+      {{- with try ($imgObj.Resize (printf "%dx" $w)) -}}
+        {{- with .Value }}{{ $resized = . }}{{ end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- with $resized -}}
+      {{- $fallbackEntries = $fallbackEntries | append (printf "%s %dw" .RelPermalink .Width) -}}
+      {{- if or (eq $w 800) (and (lt $originalWidth 800) (eq $w $originalWidth)) -}}
+        {{- $fallbackDefault = . -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- if not $isWebP -}}
+      {{- with try ($imgObj.Resize (printf "%dx webp q82" $w)) -}}
+        {{- with .Value -}}
+          {{- $webpEntries = $webpEntries | append (printf "%s %dw" .RelPermalink .Width) -}}
+        {{- end -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
 
-  {{- $srcset := printf "%s %dw, %s %dw" $img800.RelPermalink $img800.Width $imgMax.RelPermalink $maxWidth -}}
-
+  {{- if gt (len $webpEntries) 0 -}}
+  <picture>
+    <source
+      type="image/webp"
+      srcset="{{ delimit $webpEntries ", " }}"
+      sizes="{{ $sizes }}">
+  {{- end }}
   <img
     class="my-0 rounded-md"
-    loading="lazy"
+    loading="{{ $loading }}"
+    {{- with $fetchpriority }} fetchpriority="{{ . }}"{{ end }}
     decoding="async"
     alt="{{ $alt }}"
-    {{ with $imgObj.Width }}width="{{ . }}"{{ end }}
-    {{ with $imgObj.Height }}height="{{ . }}"{{ end }}
-    src="{{ $img800.RelPermalink }}"
-    {{- if ne $img800.RelPermalink $imgMax.RelPermalink }}
-    srcset="{{ $srcset }}"
-    sizes="(min-width: 1024px) 56rem, calc(100vw - 3rem)"
+    {{- with $title }} title="{{ . }}"{{ end }}
+    {{- with $width }} width="{{ . }}"{{ end }}
+    {{- with $height }} height="{{ . }}"{{ end }}
+    src="{{ $fallbackDefault.RelPermalink }}"
+    {{- if gt (len $fallbackEntries) 1 }}
+    srcset="{{ delimit $fallbackEntries ", " }}"
+    sizes="{{ $sizes }}"
     {{- end }}
     data-zoom-src="{{ $imgObj.RelPermalink }}">
+  {{- if gt (len $webpEntries) 0 }}
+  </picture>
+  {{- end -}}
 {{- end -}}
 
 {{- define "RenderImageCaption" -}}
@@ -67,36 +111,41 @@
 {{- $url := urls.Parse $urlStr -}}
 {{- $altText := .Text -}}
 {{- $caption := .Title -}}
-{{- $isRemote := findRE "^(https?|data)" $url.Scheme -}}
+{{- $isBlock := .IsBlock -}}
+{{- $inlineTitle := cond $isBlock "" $caption -}}
+{{- $isRemote := or (findRE "^(https?|data)" $url.Scheme) (ne $url.Host "") -}}
 {{- $resource := "" -}}
 {{- $attrWidth := index .Attributes "width" -}}
 {{- $attrHeight := index .Attributes "height" -}}
+{{- $attrFetchPriority := index .Attributes "fetchpriority" | default "" -}}
+{{- $attrLoading := index .Attributes "loading" | default (cond (eq $attrFetchPriority "high") "eager" "lazy") -}}
+{{- $decodable := slice "jpeg" "jpg" "png" "webp" "tiff" "bmp" -}}
 
 {{- if not $isRemote -}}
-  {{- $resource = or ($.Page.Resources.GetMatch $urlStr) (resources.Get $urlStr) -}}
+  {{- $resPath := strings.TrimPrefix "/" $url.Path -}}
+  {{- $resource = or ($.Page.Resources.Get $resPath) (resources.Get $resPath) -}}
 {{- end -}}
 
+{{- if $isBlock -}}
 <figure
   {{- range $k, $v := .Attributes -}}
-    {{- if and $v (ne $k "width") (ne $k "height") -}}
+    {{- if and $v (not (in (slice "width" "height" "loading" "fetchpriority") $k)) -}}
       {{- printf ` %s="%s"` $k ($v | htmlEscape) | safeHTMLAttr -}}
     {{- end -}}
   {{- end -}}>
+{{- end -}}
   {{- if and (not $isRemote) $resource -}}
-    {{- if eq $resource.MediaType.SubType "svg" -}}
-      {{- template "RenderImageSimple" (dict "imgObj" "" "src" $resource.RelPermalink "alt" $altText "width" $attrWidth "height" $attrHeight) -}}
-    {{- else if not $disableImageOptimizationMD -}}
-      {{- if gt $resource.Width 800 -}}
-        {{- template "RenderImageResponsive" (dict "imgObj" $resource "alt" $altText) -}}
-      {{- else -}}
-        {{- template "RenderImageSimple" (dict "imgObj" $resource "src" $resource.RelPermalink "alt" $altText "width" "" "height" "") -}}
-      {{- end -}}
+    {{- $subType := lower $resource.MediaType.SubType -}}
+    {{- if and (not $disableImageOptimizationMD) (in $decodable $subType) -}}
+      {{- template "RenderImageResponsive" (dict "imgObj" $resource "alt" $altText "title" $inlineTitle "width" $attrWidth "height" $attrHeight "loading" $attrLoading "fetchpriority" $attrFetchPriority) -}}
     {{- else -}}
-      {{- template "RenderImageSimple" (dict "imgObj" $resource "src" $resource.RelPermalink "alt" $altText "width" "" "height" "") -}}
+      {{- $dimObj := cond (or (in $decodable $subType) (eq $subType "gif")) $resource "" -}}
+      {{- template "RenderImageSimple" (dict "imgObj" $dimObj "src" $resource.RelPermalink "alt" $altText "title" $inlineTitle "width" $attrWidth "height" $attrHeight "loading" $attrLoading "fetchpriority" $attrFetchPriority) -}}
     {{- end -}}
   {{- else -}}
-    {{- template "RenderImageSimple" (dict "imgObj" "" "src" $urlStr "alt" $altText "width" $attrWidth "height" $attrHeight) -}}
+    {{- template "RenderImageSimple" (dict "imgObj" "" "src" $urlStr "alt" $altText "title" $inlineTitle "width" $attrWidth "height" $attrHeight "loading" $attrLoading "fetchpriority" $attrFetchPriority) -}}
   {{- end -}}
-
+{{- if $isBlock -}}
   {{- template "RenderImageCaption" (dict "caption" $caption) -}}
 </figure>
+{{- end -}}

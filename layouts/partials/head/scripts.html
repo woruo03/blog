@@ -1,17 +1,17 @@
-{{/* 延迟加载脚本（保持顺序：appearance -> language-redirect -> zen-mode -> a11y -> zoom -> reading-progress -> share -> main.bundle） */}}
+{{/* 延迟加载脚本（保持顺序：appearance -> language-redirect -> zen-mode -> a11y -> zoom -> reading-progress -> share -> tooltip -> main.bundle） */}}
 {{- $alg := site.Params.fingerprintAlgorithm | default "sha512" -}}
 {{- $enableA11y := site.Params.enableA11y | default false -}}
 {{- $isArticle := partial "functions/is-article.html" . -}}
 
 {{- $jsAppearance := resources.Get "js/appearance.js" | resources.ExecuteAsTemplate "js/appearance.js" . | resources.Minify | resources.Fingerprint $alg -}}
-<script defer type="text/javascript" src="{{ $jsAppearance.RelPermalink }}" integrity="{{ $jsAppearance.Data.Integrity }}"></script>
+<script defer src="{{ $jsAppearance.RelPermalink }}" integrity="{{ $jsAppearance.Data.Integrity }}"></script>
 
 {{ partial "language-redirect.html" . }}
 
 {{- $showZenMode := cond (isset .Params "showzenmode") .Params.showZenMode (site.Params.article.showZenMode | default false) -}}
 {{- if and .IsPage $showZenMode -}}
   {{- $zenBundle := slice (resources.Get "js/zen-mode.js") (resources.Get "js/zen-mode-sync.js") | resources.Concat "js/zen-mode.bundle.js" | resources.Minify | resources.Fingerprint $alg -}}
-  <script defer type="text/javascript" src="{{ $zenBundle.RelPermalink }}" integrity="{{ $zenBundle.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $zenBundle.RelPermalink }}" integrity="{{ $zenBundle.Data.Integrity }}"></script>
 {{- end -}}
 
 {{- if $enableA11y -}}
@@ -21,20 +21,24 @@
 
 {{- if not (site.Params.disableImageZoom | default false) -}}
   {{- $zoomBundle := slice (resources.Get "lib/zoom/zoom.min.umd.js") (resources.Get "js/medium-zoom.js") | resources.Concat "js/zoom.bundle.js" | resources.Fingerprint $alg -}}
-  <script defer src="{{ $zoomBundle.RelPermalink }}" integrity="{{ $zoomBundle.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $zoomBundle.RelPermalink }}" integrity="{{ $zoomBundle.Data.Integrity }}"></script>
 {{- end -}}
 
 {{- $showReadingProgress := cond (isset .Params "showreadingprogress") .Params.showReadingProgress (and $isArticle (site.Params.article.showReadingProgress | default false)) -}}
 {{- if and .IsPage $showReadingProgress -}}
   {{- $jsReadingProgress := resources.Get "js/reading-progress.js" | resources.Minify | resources.Fingerprint $alg -}}
-  <script defer type="text/javascript" src="{{ $jsReadingProgress.RelPermalink }}" integrity="{{ $jsReadingProgress.Data.Integrity }}"></script>
+  <script defer fetchpriority="low" src="{{ $jsReadingProgress.RelPermalink }}" integrity="{{ $jsReadingProgress.Data.Integrity }}"></script>
 {{- end -}}
 
 {{- $sharing := partial "functions/sharing-links.html" . -}}
 {{- if and .IsPage $sharing.enabled -}}
   {{- with resources.Get "js/share.js" | resources.Minify | resources.Fingerprint $alg -}}
-    <script defer type="text/javascript" src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
+    <script defer fetchpriority="low" src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
   {{- end -}}
+{{- end -}}
+
+{{- with resources.Get "js/tooltip.js" | resources.Minify | resources.Fingerprint $alg -}}
+  <script defer fetchpriority="low" src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
 {{- end -}}
 
 {{- $jsResources := slice -}}
@@ -61,10 +65,10 @@
   {{- $bundleJS := $jsResources | resources.Concat "js/main.bundle.js" | resources.Minify | resources.Fingerprint $alg -}}
   <script
     defer
-    type="text/javascript"
     id="script-bundle"
     src="{{ $bundleJS.RelPermalink }}"
     integrity="{{ $bundleJS.Data.Integrity }}"
     data-copy="{{ i18n "code.copy" }}"
-    data-copied="{{ i18n "code.copied" }}"></script>
+    data-copied="{{ i18n "code.copied" }}"
+    data-copy-failed="{{ i18n "sharing.copy_failed" }}"></script>
 {{- end -}}
