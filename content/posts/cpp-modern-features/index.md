@@ -1,7 +1,7 @@
 ---
 title: "C++ 新特性专题"
 date: 2026-11-29
-lastmod: 2026-11-29
+lastmod: 2026-12-07
 description: "持续整理的 C++ 新特性笔记，涵盖 C++11 核心特性总览、nullptr 与 = default / = delete、auto 与 decltype 推导规则、Lambda 脱糖机制，以及移动语义、完美转发与变参模板的底层原理。"
 summary: "C++ 新特性专题笔记，目前包含 C++11 15 项核心特性速查，并按顺序拆解类型安全与类控制、auto/decltype 推导、Lambda 匿名类脱糖，以及移动构造、remove_reference、完美转发与变参模板的底层实现。"
 tags:
@@ -68,7 +68,7 @@ int main() {
 
     const int base = 10;
     decltype(base) copy = base;        // decltype 保留 const，类型为 const int
-    static_assert(std::is_same_v<decltype(copy), const int>);
+    static_assert(std::is_same<decltype(copy), const int>::value, "copy must be const int");
 
     int sum = 0;
     for (const auto& x : nums) {       // 范围 for，引用避免拷贝
@@ -122,7 +122,7 @@ constexpr int factorial(int n) { return n <= 1 ? 1 : n * factorial(n - 1); }
 
 int main() {
     constexpr int fact5 = factorial(5); // 编译期求值为 120
-    static_assert(fact5 == 120);
+    static_assert(fact5 == 120, "factorial(5) must be 120");
 
     std::mutex mtx;
     int shared = 0;
@@ -187,7 +187,7 @@ int main() {
 | 比较维度     | **`= default`**                                                               | **`= delete`**                                                             |
 | :----------- | :---------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
 | **语义**     | 显式要求编译器按默认规则自动生成该函数                                        | 显式禁用该函数；调用时在编译期直接报错                                     |
-| **适用范围** | **仅限 6 种特殊成员函数**（默认构造、拷贝 / 移动构造、拷贝 / 移动赋值、析构） | **任意函数**，既可用于特殊成员函数，也可用于普通成员函数或自由函数         |
+| **适用范围** | **C++11–17 仅限 6 种特殊成员函数**（默认构造、拷贝 / 移动构造、拷贝 / 移动赋值、析构；C++20 起扩展支持默认比较运算符） | **任意函数**，既可用于特殊成员函数，也可用于普通成员函数或自由函数         |
 | **典型用途** | 自定义了带参构造函数后，重新恢复默认构造函数；或明确保留平凡（trivial）特性   | 禁止对象拷贝（如独占资源类），或禁用某个重载以阻止不希望发生的隐式类型转换 |
 
 ```cpp
@@ -376,7 +376,7 @@ Lambda 表达式在底层对应一个由编译器生成的匿名函数对象（�
     <rect x="454" y="142" width="334" height="106" rx="6" class="c-green"/>
     <text x="621" y="166" text-anchor="middle" class="t-lbl">重载函数调用运算符 operator()</text>
     <rect x="470" y="178" width="302" height="34" rx="4" class="c-violet"/>
-    <text x="621" y="200" text-anchor="middle" class="t-lbl">auto operator()(int a) const { 函数体 }</text>
+    <text x="621" y="200" text-anchor="middle" class="t-lbl">Ret operator()(int a) const { 函数体 }</text>
     <text x="621" y="234" text-anchor="middle" class="t-a">默认带 const（值捕获只读）；加 mutable 移除 const</text>
     <rect x="454" y="262" width="334" height="44" rx="6" class="c-idle"/>
     <text x="621" y="289" text-anchor="middle" class="t-sub">特例：无捕获 [] 不含成员，可隐式转为普通函数指针</text>
@@ -563,24 +563,25 @@ template <typename T>
 using my_remove_reference_t = typename my_remove_reference<T>::type;
 
 int main() {
-    static_assert(std::is_same_v<my_remove_reference_t<int>, int>);
-    static_assert(std::is_same_v<my_remove_reference_t<double&>, double>);
-    static_assert(std::is_same_v<my_remove_reference_t<std::string&&>, std::string>);
-    static_assert(std::is_same_v<my_remove_reference_t<bool>, bool>);
+    static_assert(std::is_same<my_remove_reference_t<int>, int>::value, "int");
+    static_assert(std::is_same<my_remove_reference_t<double&>, double>::value, "double&");
+    static_assert(std::is_same<my_remove_reference_t<std::string&&>, std::string>::value, "string&&");
+    static_assert(std::is_same<my_remove_reference_t<bool>, bool>::value, "bool");
     return 0;
 }
 ```
 
 ### 3. `std::move` 的实现本质
 
-有了 `remove_reference_t`，`std::move` 的实现只剩一行编译期类型转换。**`std::move` 本身不搬运内存，运行期也没有发生实际的数据转移。** 它只在编译期先剥掉 `T` 的引用，再把这次表达式的值类别标记成右值引用 `T&&`（将亡值 xvalue），告诉编译器“这个对象的资源可以被后续函数接管”；变量本身的声明类型和内存内容都不会因此改变：
+有了 `std::remove_reference`（C++14 起可简写为 `std::remove_reference_t`），`std::move` 的实现只剩一行编译期类型转换。**`std::move` 本身不搬运内存，运行期也没有发生实际的数据转移。** 它只在编译期先剥掉 `T` 的引用，再把这次表达式的值类别标记成右值引用 `T&&`（将亡值 xvalue），告诉编译器“这个对象的资源可以被后续函数接管”；变量本身的声明类型和内存内容都不会因此改变：
 
 ```cpp
 #include <type_traits>
 
 template <typename T>
-constexpr std::remove_reference_t<T>&& my_move(T&& arg) noexcept {
-    return static_cast<std::remove_reference_t<T>&&>(arg);
+constexpr typename std::remove_reference<T>::type&& my_move(T&& arg) noexcept {
+    // C++14 起可用 std::remove_reference_t<T> 替代 typename std::remove_reference<T>::type
+    return static_cast<typename std::remove_reference<T>::type&&>(arg);
 }
 
 int main() {
@@ -589,13 +590,13 @@ int main() {
     const int cx = 20;
 
     // 只改变本次表达式的值类别，变量 x 本身的类型和内存都不变
-    static_assert(std::is_same_v<decltype(my_move(x)), int&&>);
-    static_assert(std::is_same_v<decltype(my_move(ref)), int&&>);
-    static_assert(std::is_same_v<decltype(my_move(42)), int&&>);
-    static_assert(std::is_same_v<decltype(x), int>);
+    static_assert(std::is_same<decltype(my_move(x)), int&&>::value, "x -> int&&");
+    static_assert(std::is_same<decltype(my_move(ref)), int&&>::value, "ref -> int&&");
+    static_assert(std::is_same<decltype(my_move(42)), int&&>::value, "42 -> int&&");
+    static_assert(std::is_same<decltype(x), int>::value, "x stays int");
 
     // remove_reference 只剥离引用而不剥离 const，结果是 const int&&
-    static_assert(std::is_same_v<decltype(my_move(cx)), const int&&>);
+    static_assert(std::is_same<decltype(my_move(cx)), const int&&>::value, "cx -> const int&&");
     return 0;
 }
 ```
@@ -603,7 +604,7 @@ int main() {
 因为 `std::move` 只在编译期改变表达式的值类别，有三个容易忽略的后果：
 
 - **单独调用 `std::move(s)` 什么都不会发生**：如果不把返回值交给移动构造或移动赋值函数，对象 `s` 里的资源不会被搬走，也不会被置空。即便不开启优化，它也只是原样返回对象引用地址；开启优化后内联消除，运行期零额外指令。
-- **对 `const` 对象调用 `std::move` 会静默退回拷贝**：`remove_reference_t` 不会去掉 `const`，`std::move(cs)` 产出的是 `const T&&`（具体匹配过程见下一节）。
+- **对 `const` 对象调用 `std::move` 会静默退回拷贝**：`std::remove_reference` 不会去掉 `const`，`std::move(cs)` 产出的是 `const T&&`（具体匹配过程见下一节）。
 - **没有移动操作的类或基础类型依然走拷贝**：如果类未定义移动构造 / 移动赋值，或是 `int`、裸指针等基础类型，加了 `std::move` 实际执行的也还是普通拷贝。
 
 ### 4. `const` 与 `std::move` 的静默退化
@@ -1000,7 +1001,7 @@ C++ 语法不允许手写“引用的引用”（直接写 `int& && r = a;` 会�
 
 template <typename T>
 constexpr bool is_lvalue_deduced(T&&) noexcept {
-    return std::is_lvalue_reference_v<T>;
+    return std::is_lvalue_reference<T>::value;
 }
 
 int main() {
@@ -1008,15 +1009,15 @@ int main() {
     using RRef = int&&;  // 内层是右值引用
 
     // 4 条引用折叠规则：把内层类型代入外层的 & / && 壳子
-    static_assert(std::is_same_v<LRef&,  int&>);   // (int&)  &  → int&
-    static_assert(std::is_same_v<LRef&&, int&>);   // (int&)  && → int&
-    static_assert(std::is_same_v<RRef&,  int&>);   // (int&&) &  → int&
-    static_assert(std::is_same_v<RRef&&, int&&>);  // (int&&) && → int&&
+    static_assert(std::is_same<LRef&,  int&>::value, "(int&) & -> int&");     // (int&)  &  → int&
+    static_assert(std::is_same<LRef&&, int&>::value, "(int&) && -> int&");    // (int&)  && → int&
+    static_assert(std::is_same<RRef&,  int&>::value, "(int&&) & -> int&");    // (int&&) &  → int&
+    static_assert(std::is_same<RRef&&, int&&>::value, "(int&&) && -> int&&"); // (int&&) && → int&&
 
     // 万能引用推导：左值推成 T = int&（触发第 2 条折叠），右值推成 T = int（直接成 int&&）
     int a = 10;
-    static_assert(is_lvalue_deduced(a));
-    static_assert(!is_lvalue_deduced(10));
+    static_assert(is_lvalue_deduced(a), "lvalue deduced as T&");
+    static_assert(!is_lvalue_deduced(10), "rvalue deduced as T");
     return 0;
 }
 ```
@@ -1029,30 +1030,31 @@ int main() {
 #include <type_traits>
 
 // 重载 1：接收左值（转发函数内具名的 arg 都会命中此处）
+// C++14 起可用 std::remove_reference_t<T> 替代 typename std::remove_reference<T>::type
 template <typename T>
-constexpr T&& my_forward(std::remove_reference_t<T>& arg) noexcept {
+constexpr T&& my_forward(typename std::remove_reference<T>::type& arg) noexcept {
     return static_cast<T&&>(arg); // T 为 int& 时折成 int&；T 为 int 时转成 int&&
 }
 
 // 重载 2：接收右值（直接传入字面量或临时返回值时命中），并禁止将右值错转成左值引用
 template <typename T>
-constexpr T&& my_forward(std::remove_reference_t<T>&& arg) noexcept {
-    static_assert(!std::is_lvalue_reference_v<T>, "cannot forward rvalue as lvalue");
+constexpr T&& my_forward(typename std::remove_reference<T>::type&& arg) noexcept {
+    static_assert(!std::is_lvalue_reference<T>::value, "cannot forward rvalue as lvalue");
     return static_cast<T&&>(arg);
 }
 
 int main() {
     int x = 10;
-    static_assert(std::is_same_v<decltype(my_forward<int&>(x)), int&>);
-    static_assert(std::is_same_v<decltype(my_forward<int>(x)), int&&>);
-    static_assert(std::is_same_v<decltype(my_forward<int>(42)), int&&>);
+    static_assert(std::is_same<decltype(my_forward<int&>(x)), int&>::value, "forward lvalue");
+    static_assert(std::is_same<decltype(my_forward<int>(x)), int&&>::value, "forward rvalue from named");
+    static_assert(std::is_same<decltype(my_forward<int>(42)), int&&>::value, "forward prvalue");
     return 0;
 }
 ```
 
 这段不到 15 行的实现里藏着四个最容易绕晕的细节：
 
-1. **为什么形参必须包一层 `std::remove_reference_t<T>`？（两个原因）**
+1. **为什么形参必须包一层 `typename std::remove_reference<T>::type`？（两个原因；下文与示意图为紧凑起见沿用 C++14 简写 `remove_reference_t<T>`）**
    - **阻断模板实参自动推导**：进到中间转发函数后，`arg` 已经成了具名左值。如果允许省掉尖括号直接写 `my_forward(arg)`，无论 `arg` 的类型是 `int&` 还是 `int&&`，按 `T&` 推导出的 `T` 都会变成 `int`，外部原本传的是左值还是右值的信息就彻底丢了。把 `T` 放进 `std::remove_reference_t<T>` 构成“非推导语境”，就能强制调用方把外层记住的 `<T>` 显式传进来。
    - **避免两个重载在引用折叠后出现二义性**：假设偷懒不剥离引用，直接写成 `bad_forward(T&)` 与 `bad_forward(T&&)`。一旦代入 `T = int&`，前者折叠为 `(int&) & → int&`，后者折叠为 `(int&) && → int&`，两个重载形参变得完全一致，编译器会直接报二义性错误。先用 `remove_reference_t<T>` 剥成裸 `int`，代入 `T = int&` 后两重载分别生成 `int&` 与 `int&&`，互不冲突。
 2. **为什么形参末尾的 `&`（或 `&&`）不能去掉？这样一进一出有没有拷贝？**
@@ -1262,14 +1264,14 @@ int main() {
 
 // 1. std::forward 的两个重载（加上打印，便于观察实际命中哪一个）
 template <typename T>
-T&& my_forward(std::remove_reference_t<T>& x) noexcept {   // 重载 1：只接左值
+T&& my_forward(typename std::remove_reference<T>::type& x) noexcept {   // 重载 1：只接左值
     std::cout << "[进重载1] ";
     return static_cast<T&&>(x);
 }
 
 template <typename T>
-T&& my_forward(std::remove_reference_t<T>&& x) noexcept {  // 重载 2：只接右值
-    static_assert(!std::is_lvalue_reference_v<T>, "cannot forward rvalue as lvalue");
+T&& my_forward(typename std::remove_reference<T>::type&& x) noexcept {  // 重载 2：只接右值
+    static_assert(!std::is_lvalue_reference<T>::value, "cannot forward rvalue as lvalue");
     std::cout << "[进重载2] ";
     return static_cast<T&&>(x);
 }
@@ -1387,7 +1389,7 @@ int main() {
     <line x1="678" y1="308" x2="678" y2="336" class="line-v" marker-end="url(#mf4-arr-v)"/>
     <rect x="92" y="340" width="636" height="54" rx="8" class="c-green"/>
     <text x="410" y="363" text-anchor="middle" class="t-head">目标构造函数收到精准还原后的参数值类别</text>
-    <text x="410" y="382" text-anchor="middle" class="t-sub">arg0 走拷贝（不破坏外部 name）· arg1 与 arg2 走移动（零多余深拷贝）</text>
+    <text x="410" y="382" text-anchor="middle" class="t-sub">arg0 走拷贝（保住外部 name）· arg1 传右值 int · arg2 走移动（零深拷贝）</text>
   </g>
 </svg>
 </figure>
@@ -1437,7 +1439,7 @@ struct Record {
 // 变参模板 + 万能引用 + std::forward<Args>(args)... 同步展开
 template <typename T, typename... Args>
 T create_obj(Args&&... args) {
-    static_assert(sizeof...(Args) == 2);
+    static_assert(sizeof...(Args) == 2, "Record requires 2 arguments");
     return T(std::forward<Args>(args)...);
 }
 

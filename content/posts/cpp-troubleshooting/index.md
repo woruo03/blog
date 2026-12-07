@@ -1,7 +1,7 @@
 ---
 title: "C++ 问题排查专题"
 date: 2026-11-30
-lastmod: 2026-11-30
+lastmod: 2026-12-07
 description: "持续整理的 C++ 问题排查笔记，涵盖 Linux 程序崩溃定位（信号与内核日志、Core Dump、GDB、ASan/UBSan）、内存泄漏检测工具选型（Valgrind、LSan、堆剖析与 eBPF），以及排查流程与 RAII 防漏盲区。"
 summary: "C++ 问题排查专题笔记，按崩溃定位、内存泄漏检测、线上线下排查流程与源码预防的顺序梳理 Linux 下常用诊断工具、真实命令示例及常见误区。"
 tags: ["cpp", "GDB", "Valgrind", "Core Dump", "内存泄漏", "问题排查"]
@@ -255,7 +255,7 @@ user = 0x0
 
 ### 5. GDB 常用命令速查
 
-GDB 的启动控制、条件断点与观察点、单步执行、多线程栈帧排查、TUI 分屏以及内置 `help` 10 大命令分类索引已单独整理到 Linux 命令专栏中：
+GDB 的启动控制、条件断点与观察点、单步执行、多线程栈帧排查、TUI 分屏以及内置 `help` 常用 10 大命令分类索引已单独整理到 Linux 命令专栏中：
 
 {{< article link="/posts/linux-cmd-gdb/" showSummary=true >}}
 
@@ -685,7 +685,7 @@ void process_with_raii(const char* path, bool fail_early) {
 }
 
 int main() {
-    static_assert(sizeof(FilePtr) == sizeof(std::FILE*));
+    static_assert(sizeof(FilePtr) == sizeof(std::FILE*), "FilePtr should have zero size overhead");
     try {
         process_with_raii("/nonexistent_demo_file", true);
     } catch (const std::exception& e) {

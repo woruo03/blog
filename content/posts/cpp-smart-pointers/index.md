@@ -1,7 +1,7 @@
 ---
 title: "C++ 智能指针专题"
 date: 2026-11-28
-lastmod: 2026-12-05
+lastmod: 2026-12-07
 description: "持续整理的 C++ 智能指针笔记，涵盖常用智能指针的所有权与拷贝移动语义、make_shared 内存释放联动，以及 enable_shared_from_this 的底层原理与常见误用。"
 summary: "C++ 智能指针专题笔记，整理 unique_ptr、shared_ptr、weak_ptr 的核心区别、拷贝与移动支持情况、make_shared 与 weak_ptr 的内存释放联动，以及 enable_shared_from_this 与 shared_from_this() 的实现原理和避坑要点，后续按学习进度持续补充。"
 tags: ["cpp", "cpp11", "智能指针", "RAII", "内存管理"]
@@ -62,7 +62,7 @@ C++ 中常用的智能指针有三种：`std::unique_ptr`、`std::shared_ptr` �
 
 1. **内置隐藏弱引用**：对象内部会自动多出一个隐藏成员 `std::weak_ptr<T> weak_this_`。因为它是弱引用，既不增加强引用计数，也不会造成对象自我循环引用。
 2. **首次托管时自动绑定**：外部第一次用 `std::make_shared<T>(...)` 或 `std::shared_ptr<T>(new T(...))` 创建对象时，`shared_ptr` 构造函数会通过模板检测识别出 `T` 公有继承了 `std::enable_shared_from_this<T>`，并把唯一的控制块 A 绑定到 `weak_this_` 上。
-3. **调用时复用控制块 A**：之后在成员函数里调用 `shared_from_this()`，底层执行的其实就是 `return weak_this_.lock()`，直接复用原有的控制块 A，把同一份强引用计数安全地加 1。
+3. **调用时复用控制块 A**：之后在成员函数里调用 `shared_from_this()`，底层执行的是 `return std::shared_ptr<T>(weak_this_)`，直接复用原有的控制块 A，把同一份强引用计数安全地加 1（注意：这里不是返回空指针的 `weak_this_.lock()`，而是用 `weak_this_` 构造 `shared_ptr`，因此在未绑定时才会抛出 `std::bad_weak_ptr`）。
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 426" role="img" aria-label="直接用 shared_ptr(this) 产生双控制块导致 Double Free 与 enable_shared_from_this 复用唯一控制块 A 对比图" xmlns="http://www.w3.org/2000/svg">
@@ -152,7 +152,7 @@ C++ 中常用的智能指针有三种：`std::unique_ptr`、`std::shared_ptr` �
     <text x="704" y="124" text-anchor="middle" class="t-sub">③ shared_from_this()</text>
     <line x1="517" y1="136" x2="517" y2="168" class="line-b" marker-end="url(#sft1-arr-b)"/>
     <line x1="704" y1="136" x2="704" y2="168" class="line-g" marker-end="url(#sft1-arr-g)"/>
-    <text x="694" y="158" text-anchor="end" class="t-g">weak_this_.lock()</text>
+    <text x="694" y="158" text-anchor="end" class="t-g">shared_ptr(weak_this_)</text>
     <rect x="440" y="172" width="348" height="62" rx="6" class="c-green"/>
     <text x="614" y="191" text-anchor="middle" class="t-lbl">唯一控制块 A</text>
     <text x="614" y="209" text-anchor="middle" class="t-g">强计数：1 → 2（同块安全 +1）</text>
@@ -173,7 +173,7 @@ C++ 中常用的智能指针有三种：`std::unique_ptr`、`std::shared_ptr` �
 
 ### 3. 常见误用与工程防呆
 
-`shared_from_this()` 正常工作的前提，是对象内部的 `weak_this_` 已经由外部 `std::shared_ptr` 绑定到控制块。以下三种误用都会导致绑定没有发生，调用时直接抛出 `std::bad_weak_ptr` 异常：
+`shared_from_this()` 正常工作的前提，是对象内部的 `weak_this_` 已经由外部 `std::shared_ptr` 绑定到控制块。以下三种误用都会导致绑定没有发生，C++17 起标准保证调用时抛出 `std::bad_weak_ptr` 异常（C++11/14 下属未定义行为，主流标准库实现通常同样抛该异常）：
 
 | 误用场景 | 底层原因 | 规避方式 |
 | :-- | :-- | :-- |

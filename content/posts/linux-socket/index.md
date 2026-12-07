@@ -1,7 +1,7 @@
 ---
 title: "Linux Socket 套接字专题"
 date: 2026-12-02
-lastmod: 2026-12-02
+lastmod: 2026-12-07
 description: "系统梳理 Linux Socket 网络编程核心机制，涵盖内核对象结构、字节序与地址族、socket/setsockopt/bind/listen/accept/connect/send/recv/shutdown/close 系统调用、半连接与全连接队列、TCP 字节流与 TIME_WAIT，以及可运行 POSIX C 示例与排障工具链。"
 summary: "Linux 笔记专栏第一篇：以 TCP 生命周期为主线讲透 Socket 内核结构、完整系统调用链、双连接队列与收发缓冲区机制，附可编译运行的 POSIX C 实战代码与常见问题排查。"
 tags: ["Linux", "Socket", "TCP", "系统调用", "网络编程"]
@@ -338,6 +338,7 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
 - **临时端口与动态分配**：如果把端口号设为 `0`，内核会自动从 `net.ipv4.ip_local_port_range`（常见为 `32768 ~ 60999`）挑选一个空闲端口，随后可通过 `getsockname()` 查回实际拿到的端口号。
 - **特权端口限制**：Linux 默认将小于 `1024` 的端口划为特权端口（受 `net.ipv4.ip_unprivileged_port_start` 控制），普通进程绑定会返回 `EACCES`，需要 `CAP_NET_BIND_SERVICE` 能力或由反代转发。
 - **客户端一般不需要显式 `bind()`**：客户端直接调 `connect()` 时，内核会根据路由表自动选定出口 IP 和临时源端口。
+- **Unix 域路径套接字与 `unlink()` 清理**：绑定路径型 `AF_UNIX` 套接字（如 `/tmp/app.sock`）时，若上次进程崩溃留下残留 `.sock` 文件，再次 `bind()` 会直接报 `EADDRINUSE`。工程上通常在确认无存活实例后先调用 `unlink(path)` 清理旧路径再绑定。`unlink()` 也是命令行 `rm` 删除文件的底层系统调用（删目录需用 `rmdir`）：它只把目录项抹掉并将文件硬链接数减 1，只有当**硬链接数归 0 且没有任何进程仍打开着该句柄**（`f_count == 0`）时，内核才真正回收底层对象——这也是 `ls -l /proc/<pid>/fd` 或 `lsof` 中出现 `(deleted)` / `DEL` 标记的原因。
 
 ---
 
@@ -349,10 +350,14 @@ int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
 int listen(int sockfd, int backlog);
 ```
 
-调用 `listen()` 后，内核把这个套接字的状态改为 `TCP_LISTEN`，并开始为它维护两条独立的队列：
+调用 `listen()` 后，内核把该监听套接字 `sockfd` 的状态切换为 `TCP_LISTEN`，并开始为它维护两条独立的队列（注意区分常考误区：现代 Linux 下第二个参数 **`backlog` 只控制全连接队列，不决定半连接队列**）：
 
-1. **半连接队列（SYN Queue）**：内核收到客户端发来的第一次握手 `SYN`、回复 `SYN+ACK` 后，把半成品连接放进这条队列，状态为 `SYN_RECV`。容量受 `net.ipv4.tcp_max_syn_backlog`、`net.core.somaxconn` 和 `backlog` 综合制约；遭遇 SYN Flood 攻击打满队列时，开启 `net.ipv4.tcp_syncookies = 1` 可通过无状态 Cookie 兜底建连。
-2. **全连接队列（Accept Queue）**：内核收到客户端第三次握手 `ACK` 后，把连接从半连接队列移出、升级为完整的 `ESTABLISHED` 套接字并放进全连接队列，等待进程调用 `accept()` 取走。队列最大长度取 **`min(backlog, net.core.somaxconn)`**（Linux 5.4 及以后默认 `somaxconn = 4096`，较老发行版常为 `128`）。
+1. **半连接队列（SYN Queue）**：内核收到客户端发来的第一次握手 `SYN`、回复 `SYN+ACK` 后，把半成品连接放进这条队列，状态为 `SYN_RECV`。容量主要由 `net.ipv4.tcp_max_syn_backlog` 控制（较老内核同时受 `somaxconn` 和 `backlog` 制约）；遭遇 SYN Flood 攻击打满队列时，开启 `net.ipv4.tcp_syncookies = 1` 可通过无状态 Cookie 兜底建连（此时不再受限于 `tcp_max_syn_backlog`）。
+2. **全连接队列（Accept Queue）**：内核收到客户端第三次握手 `ACK` 后，把连接从半连接队列移出、升级为完整的 `ESTABLISHED` 套接字并放进全连接队列，等待进程调用 `accept()` 取走。队列最大长度取 **`min(backlog, net.core.somaxconn)`**（Linux 5.4 及以后内核默认 `somaxconn = 4096`，glibc `<sys/socket.h>` 中的 `SOMAXCONN` 常量同样为 `4096`，对应 `ss -lnt` 输出的 `Send-Q`；若用 `sysctl` 调大了 `somaxconn`，代码里应传入更大的配置值而非 `SOMAXCONN` 宏）。
+
+> [!NOTE]
+> **为什么老资料常说“`backlog` 是半连接加全连接之和”？**
+> 在 Linux 2.2 之前以及早期 BSD 实现里，未完成握手和已完成握手的连接确实共用一条队列，受同一个 `backlog` 限制；从 **Linux 2.2 起**（见 `man 2 listen`），`backlog` 已明确改为只限定已完成三次握手、等待 `accept()` 取走的**全连接队列**长度。
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 374" role="img" aria-label="Linux listen 系统调用下的半连接队列 SYN Queue 与全连接队列 Accept Queue 联动、accept 出队消费以及队列满溢出处理示意图" xmlns="http://www.w3.org/2000/svg">
@@ -475,7 +480,7 @@ int listen(int sockfd, int backlog);
 #include <sys/socket.h>
 
 int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
-int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags); // Linux 扩展
+int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags); // Linux 扩展，-std=c11 需加 #define _GNU_SOURCE
 int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
 ```
 
@@ -528,7 +533,7 @@ int send_all(int fd, const void *buf, size_t len) {
     return 0;
 }
 
-// 精确读满 len 字节；返回 len 表示读满，0 表示对端正常关闭（EOF），-1 表示出错
+// 精确读满 len 字节；返回 len 表示读满，0 表示对端正常关闭（EOF），介于 1..len-1 表示半途断连截断，-1 表示出错
 ssize_t recv_exact(int fd, void *buf, size_t len) {
     unsigned char *p = (unsigned char *)buf;
     size_t got = 0;
@@ -593,33 +598,102 @@ int shutdown(int sockfd, int how); // how: SHUT_RD / SHUT_WR / SHUT_RDWR
 | 对比维度         | TCP (`SOCK_STREAM`)                          | UDP (`SOCK_DGRAM`)                                        |
 | :--------------- | :------------------------------------------- | :-------------------------------------------------------- |
 | **连接与握手**   | 面向连接，服务端需 `listen()` + `accept()`   | 无连接，服务端 `bind()` 后直接 `recvfrom()` 收包          |
-| **数据边界**     | **无消息边界（字节流）**，需自行分帧防半包粘包 | **保留消息边界**，一次 `sendto()` 对应一次 `recvfrom()`（缓冲过小会截断） |
-| **可靠性与顺序** | 保证可靠、按序到达，带流控与拥塞控制         | 尽力交付，可能丢包、乱序或重复，可靠性由应用层自管        |
+| **数据边界**     | **无消息边界（字节流）**，发两次可能合并读一次，需自行分帧 | **保留消息边界**，一次 `sendto()` 对应一次 `recvfrom()`（缓冲过小会截断） |
+| **可靠性与顺序** | 保证不丢包、不重复、按序到达，带流控与拥塞控制 | 跨网络尽力交付，可能丢包或乱序（仅本机 `AF_UNIX` 内核队列下可靠有序） |
 | **常用收发调用** | `send()` / `recv()` 或 `read()` / `write()`  | `sendto()` / `recvfrom()`（每次携带或取回对端地址）       |
+| **典型适用场景** | 不能丢数据的场景：HTTP/HTTPS、数据库、SSH、文件传输、文本消息 | 低延迟、容忍丢包或单包问答：DNS 查询、音视频通话、实时游戏同步、监控上报、QUIC/HTTP3 |
+
+下面用两段可直接编译运行的极简单次 Echo 服务端代码，把两者最核心的调用链差异放在一起对照（UDP 无需 `listen()` 和 `accept()`，直接收发带对端地址的整包；工业级循环服务端见第五节）：
 
 {{< tabs >}}
-{{< tab label="TCP 核心调用链" >}}
+{{< tab label="极简 TCP Echo（8080）" >}}
 ```c
-// 服务端：socket -> setsockopt(SO_REUSEADDR) -> bind -> listen -> accept -> recv/send -> close
-// 客户端：socket -> connect -> send/recv -> close
-int lfd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-// ... setsockopt + bind + listen ...
-int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
-ssize_t n = recv(cfd, buf, sizeof(buf), 0);
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int main(void) {
+    int lfd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (lfd < 0) { perror("socket"); return 1; }
+
+    int opt = 1;
+    setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+    struct sockaddr_in addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(8080),
+        .sin_addr = { .s_addr = htonl(INADDR_ANY) }
+    };
+    if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        listen(lfd, SOMAXCONN) < 0) {
+        perror("bind/listen");
+        close(lfd);
+        return 1;
+    }
+
+    // TCP 独有：从全连接队列取出一个已完成三次握手的连接 fd
+    int cfd = accept(lfd, NULL, NULL);
+    if (cfd >= 0) {
+        char buf[1024];
+        ssize_t n = recv(cfd, buf, sizeof(buf), 0);
+        if (n > 0) {
+            (void)send(cfd, buf, (size_t)n, MSG_NOSIGNAL); // 单次最小演示
+        }
+        close(cfd);
+    }
+    close(lfd);
+    return 0;
+}
 ```
 {{< /tab >}}
-{{< tab label="UDP 核心调用链" >}}
+{{< tab label="极简 UDP Echo（8081）" >}}
 ```c
-// 服务端：socket -> bind -> recvfrom/sendto -> close（无需 listen / accept）
-int ufd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-// ... bind(ufd, ...) ...
-struct sockaddr_storage peer;
-socklen_t peer_len = sizeof(peer);
-ssize_t n = recvfrom(ufd, buf, sizeof(buf), 0, (struct sockaddr *)&peer, &peer_len);
-sendto(ufd, buf, (size_t)n, 0, (struct sockaddr *)&peer, peer_len);
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int main(void) {
+    int ufd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (ufd < 0) { perror("socket"); return 1; }
+
+    struct sockaddr_in addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(8081),
+        .sin_addr = { .s_addr = htonl(INADDR_ANY) }
+    };
+    if (bind(ufd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        perror("bind");
+        close(ufd);
+        return 1;
+    }
+    // UDP 没有 listen()，也没有 accept()，绑定端口后直接收包
+
+    char buf[1024];
+    struct sockaddr_storage peer;
+    socklen_t peer_len = sizeof(peer);
+    ssize_t n = recvfrom(ufd, buf, sizeof(buf), 0,
+                         (struct sockaddr *)&peer, &peer_len);
+    if (n > 0) {
+        (void)sendto(ufd, buf, (size_t)n, 0,
+                     (struct sockaddr *)&peer, peer_len); // 凭拿到的对端地址回包
+    }
+    close(ufd);
+    return 0;
+}
 ```
 {{< /tab >}}
 {{< /tabs >}}
+
+快速命令行验证（分别编译运行后，用 `nc` 发送测试报文即可收到原样回显）：
+
+```bash
+gcc -std=c11 -Wall -Wextra -O2 tcp_min.c -o tcp_min && ./tcp_min   # 另一终端：nc 127.0.0.1 8080
+gcc -std=c11 -Wall -Wextra -O2 udp_min.c -o udp_min && ./udp_min   # 另一终端：nc -u 127.0.0.1 8081
+```
 
 > [!TIP]
 > **UDP 也可以调用 `connect()`**：对 UDP 套接字调用 `connect()` 不会触发任何网络握手，而是告诉内核“记住这个默认对端地址”。好处有两点：后续可直接用 `send()`/`recv()` 免去重复传地址，且内核会把对端返回的异步 ICMP 端口不可达错误通过 `ECONNREFUSED` 上报给进程（未 `connect` 的 UDP 套接字默认收不到这类错误）。

@@ -1,9 +1,9 @@
 ---
 title: "gdb 命令指南"
 date: 2026-11-30
-lastmod: 2026-11-30
-description: "GNU 调试器 gdb 的常用场景与命令速查，涵盖现场调试、Core Dump 事后分析、附着进程排查死锁、按场景高频命令表、内置 help 10 大分类索引与 TUI 分屏技巧。"
-summary: "gdb 命令指南：梳理三种调试入口模型、按场景分类的高频命令速查、内置 help 10 大命令类索引，以及条件断点、watch 观察点、多线程抓栈与符号分离实战。"
+lastmod: 2026-12-07
+description: "GNU 调试器 gdb 的常用场景与命令速查，涵盖现场调试、Core Dump 事后分析、附着进程排查死锁、按场景高频命令表、内置 help 常用 10 大分类索引与 TUI 分屏技巧。"
+summary: "gdb 命令指南：梳理三种调试入口模型、按场景分类的高频命令速查、内置 help 常用 10 大命令类索引，以及条件断点、watch 观察点、多线程抓栈与符号分离实战。"
 tags: ["Linux", "命令行", "GDB", "符号调试", "问题排查"]
 categories: ["学习笔记"]
 series: ["linux-commands"]
@@ -133,9 +133,9 @@ GDB 允许使用不产生歧义的最短命令缩写（如 `b` 对应 `break`、
 | **数据与源码** | `print x` (`p x`) / `info args` / `info locals` / `list` (`l`) / `x/<fmt> <addr>` / `disassemble` | 打印变量或表达式 / 查看实参与局部变量 / 查看附近源码 / 查看原始内存（如 `x/16gx $rsp`）/ 反汇编       |
 | **文件与分屏** | `file` / `core-file` / `add-symbol-file` / `tui enable` / `layout src` / `layout regs`            | 会话内加载程序、Core 或符号文件；开启终端分屏（TUI，快捷键 `Ctrl+X A`）同屏看源码或寄存器             |
 
-### 2. GDB 内置 `help` 命令大类索引
+### 2. GDB 内置 `help` 常用 10 大命令类索引
 
-记不清完整选项时，无需切出终端搜索，直接在 GDB 内输入 `help <分类名>`（如 `help stack`）或 `apropos <关键词>` 即可按分类或正则查阅完整文档：
+记不清完整选项时，无需切出终端搜索，直接在 GDB 内输入 `help <分类名>`（如 `help stack`）或 `apropos <关键词>` 即可按分类或正则查阅完整文档（GDB 内置共 14 类，下表整理日常排障最常用的 10 类，略去低频的 `internals`、`obscure`、`tracepoints`、`user-defined`）：
 
 | `help` 分类名         | 分类说明               | 代表命令                                                    |
 | :-------------------- | :--------------------- | :---------------------------------------------------------- |
