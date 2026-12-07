@@ -194,8 +194,10 @@ ss -tinm 'dport = :443' | head -n 6
 
 关于 `listen()` 半连接/全连接队列、`Recv-Q/Send-Q` 背后的内核缓冲区结构，以及 `TIME_WAIT` 与 `SO_REUSEADDR` 的完整原理，见 [Linux Socket 套接字专题](/posts/linux-socket/)。
 
-需要继续深入数据包层或系统调用层排查时，可配套查看：
+需要继续深入数据包层、系统调用层或按进程 FD 维度交叉排查时，可配套查看：
 
 {{< article link="/posts/linux-cmd-tcpdump/" showSummary=true >}}
 
 {{< article link="/posts/linux-cmd-strace/" showSummary=true >}}
+
+{{< article link="/posts/linux-cmd-lsof/" showSummary=true >}}

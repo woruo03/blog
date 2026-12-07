@@ -1,7 +1,7 @@
 ---
 title: "journalctl 命令指南"
 date: 2026-11-30
-lastmod: 2026-11-30
+lastmod: 2026-12-07
 description: "systemd 日志查询工具 journalctl 的常用场景与命令速查，涵盖按服务单元、启动批次、时间窗口、严重级别和内核来源检索日志，以及持久化配置与磁盘清理。"
 summary: "journalctl 命令指南：梳理 systemd-journald 集中采集架构、常用多维过滤参数、服务排障与跨重启回溯实战，以及内存/持久化存储的常见坑点。"
 tags: ["Linux", "命令行", "systemd", "问题排查"]
@@ -184,3 +184,7 @@ sudo journalctl --vacuum-time=7d
 1. **普通用户查不到系统服务日志**：非 root 用户默认只能看到自己的用户级日志（`--user`），查看系统服务和内核日志需加 `sudo`，或将账号加入 `systemd-journal` / `adm` 用户组。
 2. **排查用户级服务记得加 `--user`**：像桌面环境下运行的 `pipewire`、用户自定义定时任务等属于 user unit，必须用 `journalctl --user -u <unit>` 查询，不加 `--user` 会显示空结果。
 3. **不要同时混用 `-f` 和 `-r`**：`-r` 是倒序查看（最新在前），实时跟踪日志应配合 `-n 50 -f` 使用；另外在脚本或管道里提取日志时加上 `--no-pager`，避免终端宽度截断长行。
+
+排查分区空间为何被日志写满或删掉日志文件后空间未释放时，可配合查看 [df 与 du 命令指南](/posts/linux-cmd-df-du/) 与 [lsof 命令指南](/posts/linux-cmd-lsof/)：
+
+{{< article link="/posts/linux-cmd-df-du/" showSummary=true >}}

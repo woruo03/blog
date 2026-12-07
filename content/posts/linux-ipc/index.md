@@ -1014,7 +1014,11 @@ echo "secret payload from sender fd!" > /tmp/sample.txt
 | **查看单进程的管道、eventfd 与 signalfd** | `ls -l /proc/<pid>/fd` | 直接看到 `pipe:[inode]`、`anon_inode:[eventfd]`、`anon_inode:[signalfd]` |
 | **追踪进程真实发起的 IPC 系统调用** | `strace -f -yy -e trace=ipc,network,desc ./app` | 核对 `openat("/dev/shm/...")`、`mmap`、`sendmsg`、`recvmsg` 等底层调用的参数与 `errno`（`shm_open` 在 glibc 下底层走 `openat`） |
 
-关于 `ss` 与 `strace` 的完整过滤语法与实战组合，可配套查阅 Linux 命令专栏：
+关于 `/dev/shm` 空间差值排查、`lsof` 句柄与共享内存定位，以及 `ss` / `strace` 的完整过滤语法与实战组合，可配套查阅 Linux 命令专栏：
+
+{{< article link="/posts/linux-cmd-df-du/" showSummary=true >}}
+
+{{< article link="/posts/linux-cmd-lsof/" showSummary=true >}}
 
 {{< article link="/posts/linux-cmd-ss/" showSummary=true >}}
 

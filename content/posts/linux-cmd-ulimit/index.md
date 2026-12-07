@@ -1,7 +1,7 @@
 ---
 title: "ulimit 命令指南"
 date: 2026-11-30
-lastmod: 2026-11-30
+lastmod: 2026-12-07
 description: "Linux 资源限制工具 ulimit 的常用场景与命令速查，涵盖开启 Core Dump、排查 Too many open files、软硬限制机制，以及交互 Shell 与 systemd 服务作用域差异。"
 summary: "ulimit 命令指南：梳理软限制与硬限制规则、常用资源参数、/proc/<pid>/limits 实时核查方法，以及 limits.conf 对 systemd 服务不生效的高频坑点。"
 tags: ["Linux", "命令行", "资源限制", "问题排查"]
@@ -182,3 +182,7 @@ cat "/proc/${pid}/limits" | grep -E "core file|open files"
 1. **不要直接运行 `sudo ulimit -n 65535`**：`ulimit` 是 Shell 内建命令而非独立二进制，很多系统里 `sudo ulimit` 会直接报错 `command not found`；即使写成 `sudo bash -c "ulimit -n 65535"`，修改也只作用于那个立刻退出的子 Shell，对当前终端毫无影响。
 2. **只写 `ulimit -c 0` 会同时把软限制和硬限制一起降为 `0`**：不带 `-S` 时，`ulimit` 修改操作默认同时改软硬限制。普通用户一旦把硬限制降下去，在同一 Shell 会话里就无法再调回 `unlimited`；若只想调软限制，务必显式加 `-S`（如 `ulimit -Sc 0`）。
 3. **调高 `ulimit -n` 还受内核全局上限约束**：单进程 FD 上限不能超过 `/proc/sys/fs/nr_open`（默认通常为 1048576），全系统总打开文件数受 `/proc/sys/fs/file-max` 限制；超限时需先通过 `sysctl` 调大对应内核参数。
+
+当进程已触发 `Too many open files`、需要按类型统计具体泄漏了哪些文件描述符时，可配套查看：
+
+{{< article link="/posts/linux-cmd-lsof/" showSummary=true >}}
