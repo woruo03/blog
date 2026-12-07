@@ -884,6 +884,105 @@ html.dark .bf-series__current {
     font-size: 0.8125rem;
 }
 
+/* 5b. 正文手风琴短代码（原生 <details name> 原子互斥 + 渐进 ::details-content + motion-tokens）
+ * 仅在支持 interpolate-size: allow-keywords 的浏览器里启用 ::details-content 高度/淡入淡出过渡；
+ * Firefox 等不支持 interpolate-size 的浏览器若单独对 content-visibility 使用 allow-discrete，
+ * 会使收起项在过渡期间保持空框占位再突跳闭合，因此不支持时直接退化为即时切换。 */
+.bf-accordion[data-accordion-separated="true"] > details + details {
+    margin-top: 0.5rem;
+}
+
+.bf-accordion[data-accordion-separated="false"] > details + details {
+    border-top: 1px solid rgb(var(--color-neutral-200));
+}
+
+html.dark .bf-accordion[data-accordion-separated="false"] > details + details {
+    border-top-color: rgb(var(--color-neutral-700));
+}
+
+.bf-accordion__summary {
+    list-style: none;
+    user-select: none;
+    transition:
+        background-color var(--duration-quick) var(--ease-hover),
+        color var(--duration-quick) var(--ease-hover);
+}
+
+.bf-accordion__summary::-webkit-details-marker {
+    display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .bf-accordion__summary:hover {
+        background-color: rgba(var(--color-neutral-200), 0.45);
+    }
+
+    html.dark .bf-accordion__summary:hover {
+        background-color: rgba(var(--color-neutral-700), 0.35);
+    }
+}
+
+.bf-accordion__summary:focus-visible {
+    outline: 2px solid var(--bf-focus-ring);
+    outline-offset: -2px;
+}
+
+.bf-accordion[data-accordion-separated="true"] .bf-accordion__summary:focus-visible {
+    border-radius: calc(0.5rem - 1px);
+}
+
+.bf-accordion details[data-accordion-item] > summary .accordion-chevron {
+    transform: rotate(-90deg);
+    transition: transform var(--acc-chevron) var(--acc-ease);
+}
+
+[dir="rtl"] .bf-accordion details[data-accordion-item] > summary .accordion-chevron {
+    transform: rotate(90deg);
+}
+
+.bf-accordion details[data-accordion-item][open] > summary .accordion-chevron {
+    transform: rotate(0deg);
+}
+
+.bf-accordion__body > :first-child {
+    margin-top: 0;
+}
+
+.bf-accordion__body > :last-child {
+    margin-bottom: 0;
+}
+
+@supports (interpolate-size: allow-keywords) {
+    .bf-accordion details[data-accordion-item]::details-content {
+        interpolate-size: allow-keywords;
+        overflow: clip;
+        contain: layout;
+    }
+
+    .bf-accordion details[data-accordion-item]:not([open])::details-content {
+        block-size: 0;
+        opacity: 0;
+    }
+
+    .bf-accordion details[data-accordion-item][open]::details-content {
+        opacity: 1;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .bf-accordion details[data-accordion-item]::details-content {
+            transition:
+                block-size var(--acc-collapse) var(--acc-ease),
+                opacity var(--acc-collapse) var(--acc-ease),
+                content-visibility var(--acc-collapse) var(--acc-ease);
+            transition-behavior: allow-discrete;
+        }
+
+        .bf-accordion details[data-accordion-item][open]::details-content {
+            transition-duration: var(--acc-expand);
+        }
+    }
+}
+
 /* 6. 草稿状态徽章与卡片/列表标题行布局 */
 .bf-draft-badge {
     position: relative;
@@ -1009,6 +1108,11 @@ html.dark .bf-series__current {
         filter: none;
         transform: var(--tip-rest);
         transition: opacity var(--duration-quick) var(--ease-hover);
+    }
+
+    .bf-accordion__summary,
+    .bf-accordion details[data-accordion-item] > summary .accordion-chevron {
+        transition: none;
     }
 }
 

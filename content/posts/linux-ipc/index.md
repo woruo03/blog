@@ -238,7 +238,7 @@ int rfd = open("/tmp/demo.fifo", O_RDONLY | O_CLOEXEC);
 
 > [!NOTE]
 > **别把二值信号量和互斥锁混为一谈：**
-> 互斥锁有**所有权（Ownership）**概念：谁加锁就由谁解锁，因此支持 `PTHREAD_MUTEX_ROBUST` 崩溃恢复和优先级继承。信号量没有所有权：进程 A 可以 `sem_wait()`，进程 B 可以 `sem_post()`，更适合“生产完通知消费”的时序同步。
+> 互斥锁有 **所有权（Ownership）** 概念：谁加锁就由谁解锁，因此支持 `PTHREAD_MUTEX_ROBUST` 崩溃恢复和优先级继承。信号量没有所有权：进程 A 可以 `sem_wait()`，进程 B 可以 `sem_post()`，更适合“生产完通知消费”的时序同步。
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 356" role="img" aria-label="共享内存与 POSIX 空满信号量配合防止数据撕裂以及高并发下无锁队列搭配 eventfd 的协作模型图" xmlns="http://www.w3.org/2000/svg">
