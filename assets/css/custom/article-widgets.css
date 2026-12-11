@@ -983,6 +983,66 @@ html.dark .bf-accordion[data-accordion-separated="false"] > details + details {
     }
 }
 
+/* 5c. 正文短代码与提示块修正：行内徽章、折叠提示块箭头、步骤列表与内嵌文章间距 */
+.bf-inline-badge {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: 0.08em;
+    line-height: 1;
+}
+
+/* 修复 Hugo CSS 压缩将 Tailwind v4 .group-open\:rotate-0 的 rotate: 0deg 压成非法 rotate: 0 导致展开后箭头不旋转的问题 */
+details.admonition > summary::-webkit-details-marker {
+    display: none;
+}
+
+details.admonition > summary .group-open\:rotate-0 {
+    rotate: none;
+    transform: rotate(-90deg);
+}
+
+[dir="rtl"] details.admonition > summary .group-open\:rotate-0 {
+    transform: rotate(90deg);
+}
+
+details.admonition[open] > summary .group-open\:rotate-0 {
+    transform: rotate(0deg);
+}
+
+/* 步骤列表移除外层 not-prose 后重置列表项与标题段距，完整保留正文行内代码与段落排版 */
+ol.bf-steps {
+    list-style: none;
+    margin-block: 2.5rem;
+    padding-inline-start: 1.5rem;
+}
+
+ol.bf-steps > li.bf-step {
+    padding-inline-start: 0;
+    margin-block: 0;
+}
+
+ol.bf-steps > li.bf-step + li.bf-step {
+    margin-top: 1.5rem;
+}
+
+ol.bf-steps > li.bf-step > h3 {
+    margin-block: 0;
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+}
+
+ol.bf-steps > li.bf-step > .bf-step__body > :first-child {
+    margin-top: 0.25rem;
+}
+
+ol.bf-steps > li.bf-step > .bf-step__body > :last-child {
+    margin-bottom: 0;
+}
+
+.article-content .article-link--shortcode {
+    margin-block: 1.5rem;
+}
+
 /* 6. 草稿状态徽章与卡片/列表标题行布局 */
 .bf-draft-badge {
     position: relative;
@@ -1111,7 +1171,8 @@ html.dark .bf-accordion[data-accordion-separated="false"] > details + details {
     }
 
     .bf-accordion__summary,
-    .bf-accordion details[data-accordion-item] > summary .accordion-chevron {
+    .bf-accordion details[data-accordion-item] > summary .accordion-chevron,
+    details.admonition > summary .group-open\:rotate-0 {
         transition: none;
     }
 }

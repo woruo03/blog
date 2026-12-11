@@ -1,9 +1,9 @@
 ---
 title: "Linux IPC 进程间通信专题"
 date: 2026-12-07
-lastmod: 2026-12-07
-description: "系统梳理 Linux 进程间通信（IPC）核心机制，涵盖虚拟地址空间隔离与数据拷贝路径、管道与 FIFO、共享内存与跨进程同步、POSIX/System V 消息队列、信号与 signalfd/eventfd，以及 Unix Domain Socket 与 SCM_RIGHTS 跨进程传递 fd，附可编译运行的 POSIX C11 实战代码与排查速查。"
-summary: "Linux 笔记专栏第二篇：讲透 6 类经典 IPC 与现代 fd 化通知机制的底层原理、数据拷贝次数、POSIX 与 System V 差异及工程选型，附共享内存+信号量与 AF_UNIX 传 fd 完整可运行 C11 示例。"
+lastmod: 2026-12-10
+description: "整理 Linux 进程间通信（IPC）核心机制，涵盖虚拟地址空间隔离与数据拷贝路径、管道与 FIFO、共享内存与跨进程同步、POSIX/System V 消息队列、信号与 signalfd/eventfd，以及 Unix Domain Socket 与 SCM_RIGHTS 跨进程传递 fd，附可编译运行的 POSIX C11 实战代码与排查速查。"
+summary: "Linux 笔记专栏第二篇：梳理 6 类经典 IPC 与现代 fd 化通知机制的底层原理、数据拷贝次数、POSIX 与 System V 差异及工程选型，附共享内存+信号量与 AF_UNIX 传 fd 完整可运行 C11 示例。"
 tags: ["Linux", "IPC", "共享内存", "Unix Domain Socket", "系统编程"]
 categories: ["学习笔记"]
 series: ["linux-notes"]
@@ -14,7 +14,9 @@ showTableOfContents: true
 showZenMode: true
 ---
 
-本文是「Linux 笔记」专栏的第二篇，整理 Linux 下常见的进程间通信（IPC，Inter-Process Communication）机制：先从虚拟内存隔离讲清跨进程传数据的两条路径，再逐一拆解管道、共享内存与跨进程同步、消息队列、信号（含 `signalfd` / `eventfd`）以及 Unix Domain Socket（含 `SCM_RIGHTS` 传递文件描述符），文末附两组可直接编译运行的 POSIX C11 示例程序与排坑清单。
+本文是「Linux 笔记」专栏的第二篇，整理 Linux 下常见的进程间通信（IPC，Inter-Process Communication）机制：先从虚拟内存隔离说明跨进程传数据的两条路径，再逐一拆解管道、共享内存与跨进程同步、消息队列、信号（含 `signalfd` / `eventfd`）以及 Unix Domain Socket（含 `SCM_RIGHTS` 传递文件描述符），文末附两组可直接编译运行的 POSIX C11 示例程序与排坑清单。
+
+{{< badge >}}POSIX.1-2008{{< /badge >}} {{< badge >}}Linux 3.17+{{< /badge >}}
 
 ---
 
@@ -156,6 +158,7 @@ Linux 为每个进程分配了独立的虚拟地址空间和私有页表。进�
 int pfd[2];
 if (pipe2(pfd, O_CLOEXEC) < 0) {
     perror("pipe2");
+    return 1; // 失败必须直接返回，避免继续 fork() 操作未初始化的 pfd
 }
 pid_t pid = fork();
 if (pid == 0) {
@@ -312,7 +315,7 @@ int rfd = open("/tmp/demo.fifo", O_RDONLY | O_CLOEXEC);
     <text x="472" y="133" text-anchor="middle" class="t-code">data[256]</text>
     <rect x="282" y="176" width="256" height="76" rx="8" class="c-violet"/>
     <text x="410" y="198" text-anchor="middle" class="t-lbl">POSIX 信号量（同步读写顺序）</text>
-    <text x="410" y="219" text-anchor="middle" class="t-code">sem_empty (初值 = 槽位数)</text>
+    <text x="410" y="219" text-anchor="middle" class="t-code">sem_empty (单槽初值 = 1)</text>
     <text x="410" y="239" text-anchor="middle" class="t-code">sem_full  (初值 = 0)</text>
     <rect x="592" y="46" width="212" height="222" rx="10" class="c-panel"/>
     <text x="698" y="70" text-anchor="middle" class="t-head">消费者进程 B</text>
@@ -367,7 +370,7 @@ int rfd = open("/tmp/demo.fifo", O_RDONLY | O_CLOEXEC);
 
 为了避开异步信号回调的限制，也为了把共享内存等非 `fd` 事件接入统一的 `epoll` 事件循环，现代 Linux 提供了两个常用系统调用：
 
-- **`signalfd()`**：先用 `sigprocmask()` / `pthread_sigmask()` 屏蔽目标信号，再用 `signalfd()` 把信号变成一个可读文件描述符。信号到来时内核唤醒 `epoll`，业务线程在主循环里同步 `read()` 出 `struct signalfd_siginfo`，随后就可以安全调用日志库、锁或清理逻辑。多线程程序里需要保证**所有线程**都屏蔽了目标信号（通常在创建子线程前于主线程调用 `pthread_sigmask()`），否则信号仍可能投递到未屏蔽的线程。
+- **`signalfd()`**：先用 `pthread_sigmask()` 屏蔽目标信号[^1]，再用 `signalfd()` 把信号变成一个可读文件描述符。信号到来时内核唤醒 `epoll`，业务线程在主循环里同步 `read()` 出 `struct signalfd_siginfo`，随后就可以安全调用日志库、锁或清理逻辑。多线程程序里需要保证**所有线程**都屏蔽了目标信号（通常在创建子线程前于主线程调用 `pthread_sigmask()`），否则信号仍可能投递到未屏蔽的线程。
 - **`eventfd()`**：在内核里维护一个 64 位无符号整数计数器。写端 `write()` 一个 `uint64_t` 数值会累加计数并唤醒监听它的 `epoll`；读端 `read()` 取出累加值并清零（可配 `EFD_SEMAPHORE` 改为每次减 1）。它开销很小，常与共享内存无锁队列搭配，用来唤醒 `epoll` 收数据。注意 `eventfd` 没有文件系统路径名：亲缘进程通过 `fork()` 继承共享，无亲缘进程则可通过后文的 `AF_UNIX` `SCM_RIGHTS` 传递该 `fd`。
 
 {{< tabs >}}
@@ -383,8 +386,8 @@ sigemptyset(&mask);
 sigaddset(&mask, SIGINT);
 sigaddset(&mask, SIGTERM);
 
-// 1. 先阻塞默认异步投递，确保信号只走 signalfd（多线程程序需在建线程前对所有线程生效）
-sigprocmask(SIG_BLOCK, &mask, NULL);
+// 1. 先阻塞默认异步投递，确保信号只走 signalfd（多线程程序需在建线程前调用 pthread_sigmask）
+pthread_sigmask(SIG_BLOCK, &mask, NULL);
 
 // 2. 创建可加入 epoll 的信号描述符
 int sfd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
@@ -559,11 +562,7 @@ flowchart TB
     class Shm,Uds ok
 {{< /mermaid >}}
 
-选型速记：
-
-- **低延迟 / 大块零拷贝**：共享内存 + 信号量 / `PTHREAD_MUTEX_ROBUST` / 无锁环形队列（需进 `epoll` 时配 `eventfd`）。
-- **通用本机多进程通信**：首选 Unix Domain Socket（全双工、可接 `epoll`、可传 `fd`、支持内核鉴权）。
-- **简单父子单向数据流**：`pipe2()`；**启停与配置重载控制**：信号 + `signalfd()`；**需要内核持久化按优先级排队的小消息**：POSIX `mq_open()`。
+如果业务既不需要全双工连接、又希望内核帮忙持久化并按优先级排队处理定界小消息，则可以考虑 POSIX 消息队列 `mq_open()`。
 
 ### 2. 完整可编译运行的 POSIX C11 示例
 
@@ -613,12 +612,12 @@ static int run_consumer(void) {
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handle_sigint;
     sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGINT, &sa, NULL) < 0) {
+    if (sigaction(SIGINT, &sa, NULL) < 0 || sigaction(SIGTERM, &sa, NULL) < 0) {
         perror("sigaction");
         return EXIT_FAILURE;
     }
 
-    // 清理上次可能遗留的名称，避免 O_EXCL 冲突
+    // 演示单实例启动：清理上次遗留对象（生产环境应配合 flock 锁文件避免并发启动竞争）
     shm_unlink(SHM_NAME);
     sem_unlink(SEM_EMPTY_NAME);
     sem_unlink(SEM_FULL_NAME);
@@ -845,7 +844,8 @@ static int recv_fd(int sock) {
     do {
         n = recvmsg(sock, &msg, MSG_CMSG_CLOEXEC);
     } while (n < 0 && errno == EINTR);
-    if (n <= 0) return -1;
+    // 检查 MSG_CTRUNC：辅助控制缓冲区被截断（或触及 RLIMIT_NOFILE）时不可继续解包 fd
+    if (n <= 0 || (msg.msg_flags & MSG_CTRUNC) != 0) return -1;
 
     for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
          cmsg != NULL;
@@ -914,9 +914,19 @@ static int run_server(void) {
     } else {
         printf("[server] received new local fd=%d, reading content:\n", passed_fd);
         char buf[512];
-        ssize_t n;
-        while ((n = read(passed_fd, buf, sizeof(buf))) > 0) {
-            fwrite(buf, 1, (size_t)n, stdout);
+        for (;;) {
+            ssize_t n = read(passed_fd, buf, sizeof(buf));
+            if (n > 0) {
+                fwrite(buf, 1, (size_t)n, stdout);
+            } else if (n == 0) {
+                break;
+            } else if (errno == EINTR) {
+                continue;
+            } else {
+                perror("read(passed_fd)");
+                rc = EXIT_FAILURE;
+                break;
+            }
         }
         close(passed_fd);
     }
@@ -994,8 +1004,7 @@ echo "secret payload from sender fd!" > /tmp/sample.txt
 ./uds_passfd_demo client /tmp/sample.txt
 ```
 
-> [!TIP]
-> **在 C++ 项目中使用 IPC 的两点实践建议：**
+> [!TIP]- 在 C++ 项目中使用 IPC 的两点实践建议
 > 1. 用轻量 RAII 类封装 `mmap` 指针（析构调用 `munmap`）、`sem_t*`（析构调用 `sem_close`）与 `fd`（析构调用 `close`），避免异常或早退分支泄漏共享内存映射。
 > 2. 往共享内存放结构体时，务必只存放**平凡可拷贝（trivially copyable）且不含进程私有指针的定长布局**（绝不能直接塞 `std::string`、`std::vector` 或裸指针）；做无锁单生产单消费队列时，使用 `std::atomic<uint32_t>`（确认 `is_always_lock_free`）并配 `memory_order_release` / `memory_order_acquire` 保证跨核可见性。
 
@@ -1012,7 +1021,7 @@ echo "secret payload from sender fd!" > /tmp/sample.txt
 | **查看监听与活跃中的 Unix Domain Socket** | `sudo ss -xanp`（只看监听用 `sudo ss -xlnp`） | 查看路径套接字、抽象命名空间 `@...`、队列积压与所属进程 |
 | **追踪谁正占着共享内存或 UDS** | `sudo lsof /dev/shm`、`sudo lsof -U` | 定位哪个进程打开了某个 `/dev/shm` 文件或 `.sock` |
 | **查看单进程的管道、eventfd 与 signalfd** | `ls -l /proc/<pid>/fd` | 直接看到 `pipe:[inode]`、`anon_inode:[eventfd]`、`anon_inode:[signalfd]` |
-| **追踪进程真实发起的 IPC 系统调用** | `strace -f -yy -e trace=ipc,network,desc ./app` | 核对 `openat("/dev/shm/...")`、`mmap`、`sendmsg`、`recvmsg` 等底层调用的参数与 `errno`（`shm_open` 在 glibc 下底层走 `openat`） |
+| **追踪进程真实发起的 IPC 系统调用** | `strace -f -yy -e trace=%ipc,%network,%desc ./app` | 核对 `openat("/dev/shm/...")`、`mmap`、`sendmsg`、`recvmsg` 等底层调用的参数与 `errno`（`shm_open` 在 glibc 下底层走 `openat`） |
 
 关于 `/dev/shm` 空间差值排查、`lsof` 句柄与共享内存定位，以及 `ss` / `strace` 的完整过滤语法与实战组合，可配套查阅 Linux 命令专栏：
 
@@ -1047,6 +1056,8 @@ POSIX 信号量与普通跨进程 `pthread_mutex_t` 都不支持崩溃自动释�
 `printf`、`malloc` 和 C++ `std::cout` 都持有内部互斥锁，并非异步信号安全（async-signal-safe）。当主程序刚好持有 `malloc` 锁时触发信号，信号回调里再次调 `malloc` 就会死锁。服务端更稳妥的做法是屏蔽目标信号，改用 `signalfd()` 在主事件循环里同步处理。
 {{< /accordionItem >}}
 {{< accordionItem title="6. AF_UNIX 的 SCM_RIGHTS 漏传普通数据或漏设 MSG_CMSG_CLOEXEC" >}}
-在 `AF_UNIX` 的 `SOCK_STREAM` 套接字上使用 `sendmsg()` 传递 `SCM_RIGHTS` 时，Linux 要求 `msg_iov` 至少携带 **1 字节**普通数据，不能只发纯控制消息（`SOCK_DGRAM` 在 Linux 上虽不强制，但为了可移植性也建议附带 1 字节）；接收端调用 `recvmsg()` 时务必带上 **`MSG_CMSG_CLOEXEC`** 标志，让内核为新接收的 `fd` 原子设置 `FD_CLOEXEC`，防止后续 `fork + exec` 把敏感句柄意外泄漏给子进程。
+在 `AF_UNIX` 的 `SOCK_STREAM` 套接字上使用 `sendmsg()` 传递 `SCM_RIGHTS` 时，Linux 要求 `msg_iov` 至少携带 **1 字节**普通数据，不能只发纯控制消息（`SOCK_DGRAM` 在 Linux 上虽不强制，但为了可移植性也建议附带 1 字节）；接收端调用 `recvmsg()` 时务必带上 **`MSG_CMSG_CLOEXEC`** 标志，让内核为新接收的 `fd` 原子设置 `FD_CLOEXEC`，并检查 `msg.msg_flags & MSG_CTRUNC` 确认辅助控制消息未被截断。
 {{< /accordionItem >}}
 {{< /accordion >}}
+
+[^1]: POSIX.1-2008 明确规定在多线程进程中调用 `sigprocmask()` 属于未指定行为，统一使用 `pthread_sigmask()` 在单线程与多线程环境下均行为明确。

@@ -1,8 +1,8 @@
 ---
 title: "基于 GCP 永久免费层的双栈代理与面板隐身配置指南"
 date: 2026-11-17
-lastmod: 2026-11-29
-description: "详解如何基于 GCP Always Free 免费层（e2-micro + Standard 网络）构建双栈 VLESS-Reality 代理，结合 Cloudflare CDN 隐蔽 3x-ui 面板，并配合 Linux 桌面端 Mihomo TUN 模式实现高效分流与零账单运维。"
+lastmod: 2026-12-10
+description: "详解如何基于 GCP Always Free（e2-micro）与 Standard 网络层级构建双栈 VLESS-Reality 代理，结合 Cloudflare CDN 隐蔽 3x-ui 面板，并配合 Linux 桌面端 Mihomo TUN 模式实现双栈分流与低成本（纯 IPv6 零账单）运维。"
 summary: "涵盖 GCP 计费规则与双栈 VPC 搭建、高延迟内核与 Zram 调优、Reality 协议与面板安全回源、Mihomo 双栈分流配置，以及 3 个典型网络黑洞与端口排障复盘。"
 tags: ["GCP", "Xray", "Reality", "IPv6", "Mihomo", "Linux", "网络优化"]
 categories: ["技术实战"]
@@ -12,9 +12,9 @@ featureimage: "https://img.woruo03.com/posts/gcp-always-free-dual-stack-proxy/ha
 imagePosition: "68% 25%"
 ---
 
-Google Cloud Platform (GCP) 的永久免费层（Always Free）中，位于美国指定区域的 `e2-micro` 实例配合标准网络服务层级（Standard Tier），每月提供 200 GB 的免费互联网出站流量。
+Google Cloud Platform（GCP）的 {{< badge >}}Always Free{{< /badge >}} 提供指定美国区域的 `e2-micro` 实例，而 {{< badge >}}Standard Tier{{< /badge >}} 网络服务层级则单独提供每区域每月 200 GiB 的免费互联网出站流量（区别于 Compute Engine 默认 Premium 层级仅含 1 GB 且排除中国大陆/澳大利亚的出站配额）。
 
-本文记录如何利用这项配额搭建 IPv4/IPv6 双栈代理：服务端用 Xray 的 VLESS-Reality 协议，3x-ui 面板通过 Cloudflare CDN 反代并配合 GCP 防火墙白名单隐藏源站，客户端用 Mihomo 开启 TUN 模式与故障转移。
+本文记录在 {{< badge >}}Debian 12{{< /badge >}} 上搭建 {{< badge >}}VLESS-Reality{{< /badge >}} IPv4/IPv6 双栈代理的完整过程：服务端通过 Xray 监听 `443` 端口直连，`3x-ui` 面板经 Cloudflare CDN 反代并配 GCP 防火墙白名单隐藏源站，本地 Linux 桌面端用 Mihomo 开启 TUN 模式与双栈故障转移。
 
 ---
 
@@ -22,7 +22,7 @@ Google Cloud Platform (GCP) 的永久免费层（Always Free）中，位于美�
 
 ### 1. 核心资源选型与配额边界
 
-GCP 的出站网络分为 Premium（高级层级）和 Standard（标准层级）。默认的 Premium 层级通过 Google 全球骨干网传输，流向中国大陆方向按标准流量费计费；只有显式选择 Standard 层级，流量在就近的 Google POP 节点进入公网，才计入每月 200 GB 的免费出站额度。
+GCP 的出站网络分为 Premium（高级层级）和 Standard（标准层级）。Compute Engine Always Free 默认的 Premium 层级每月仅有 1 GB 免费出站且排除中国大陆与澳大利亚方向；显式切换到 **Network Service Tiers Standard 层级**后，流量在就近的 Google POP 进入公网，并享有每区域每月 200 GiB 免费出站额度（建议在 Billing 页面配置预算告警，方便核对首月实际 SKU）。
 
 | 体系组件   | 选型与规格                                         | 核心作用与计费考量                                                                                                           |
 | :--------- | :------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
@@ -36,7 +36,7 @@ GCP 的出站网络分为 Premium（高级层级）和 Standard（标准层级�
 > **外部 IPv4 地址是按小时计费的**
 > 使用 GCP 免费层时需注意外部 IPv4 的计费规则：
 >
-> - **运行中按小时收费**：无论静态（Static）还是临时（Ephemeral）IP，分配给运行中虚拟机的外部 IPv4 均按 **$0.005 / 小时** 计费，一个月（按 720 小时计）约产生 **$3.60 ~ $3.65** 的固定账单。
+> - **运行中按小时收费**：无论静态（Static）还是临时（Ephemeral）IP，分配给运行中虚拟机的外部 IPv4 均按 **$0.005 / 小时** 计费，按每月 720 ~ 744 小时计算，约产生 **$3.60 ~ $3.72** 的固定账单。
 > - **未挂载闲置费率**：如果创建了静态 IPv4 但将虚拟机停止（Stop），未绑定到运行中实例的静态 IP 会触发更高的闲置费率——**$0.010 / 小时**（约 $7.20 / 月）。如果停止实例且不再使用，务必及时释放（Release）该 IP。
 > - **IPv6 不收费**：GCP 为子网分配的 `/96` 外部 IPv6 地址完全免费，不产生地址占用费。
 >
@@ -136,6 +136,8 @@ GCP 的出站网络分为 Premium（高级层级）和 Standard（标准层级�
 </svg>
 </figure>
 
+> 图示体现的是逻辑链路分离；若本地处于会拦截 `8443` 端口的受控网络（如校园网），客户端规则会把 `panel.example.com` 导向 `PROXY` 隧道出口，再经 Cloudflare CDN 回源（详见第六节）。
+
 ---
 
 ## 二、 GCP 双栈 VPC 与最小权限防火墙配置
@@ -159,16 +161,29 @@ gcloud compute networks subnets create subnet-ipv6-west1 \
   --ipv6-access-type=EXTERNAL
 ```
 
+GCP 网页控制台通常不直接提供把**外部 IPv6** 设为 Standard 层级的选项，最稳妥的方式是用 `gcloud` 命令行一步创建双栈 Standard 实例：
+
+```bash
+gcloud compute instances create gcp-proxy-west1 \
+  --zone=us-west1-b \
+  --machine-type=e2-micro \
+  --image-family=debian-12 \
+  --image-project=debian-cloud \
+  --boot-disk-type=pd-standard \
+  --boot-disk-size=30GB \
+  --subnet=subnet-ipv6-west1 \
+  --stack-type=IPV4_IPV6 \
+  --network-tier=STANDARD \
+  --ipv6-network-tier=STANDARD
+```
+
 > [!IMPORTANT]
-> 在 GCP 控制台创建 `e2-micro` 实例时，请核对以下关键选项：
+> 核对以上关键参数，避免偏离 Always Free 免费范围：
 >
-> - **区域/可用区**：必须选择 `us-west1-b`（Always Free 涵盖区域，包含 `us-west1`、`us-central1`、`us-east1`）；
-> - **机器类型**：选择 `e2-micro`；
-> - **引导磁盘**：选择 Debian 12，磁盘类型选为 **标准持久磁盘（Standard Persistent Disk）**，容量设为 30 GB；
-> - **网络接口**：网络选择 `vpc-ipv6`，子网选择 `subnet-ipv6-west1`；
-> - **IP 堆栈类型**：选择 `IPv4 和 IPv6（双栈）`；
-> - **网络服务层级**：将 IPv4 与 IPv6 的网络层级均由默认的 Premium 切换为 **Standard**；
-> - **外部 IP 计费提示**：绑定的外部 IPv4 存在约 $0.005/小时的基础费用，若日后停止（Stop）实例，务必将静态 IPv4 释放掉以避免 $0.010/小时的闲置费用。
+> - **区域 / 可用区**：`us-west1`、`us-central1` 或 `us-east1` 之一；
+> - **机器与磁盘**：`e2-micro` + 30 GB `pd-standard`（不要选 `pd-balanced` 或 `pd-ssd`）；
+> - **双栈 Standard 层级**：同时指定 `--network-tier=STANDARD` 与 `--ipv6-network-tier=STANDARD`；若只需纯 IPv6 零账单，可加 `--no-address` 省略外部 IPv4；
+> - **外部 IPv4 释放**：日后停止（Stop）实例且不再使用时，务必释放静态 IPv4 以免产生 `$0.010 / 小时` 的闲置费。
 
 ### 2. 配置双栈防火墙规则
 
@@ -176,6 +191,7 @@ GCP 的防火墙规则严格区分 IPv4 与 IPv6 来源地址。在添加规则�
 
 ```bash
 # 1. 放行 SSH 管理端口 (TCP 22)
+# 如仅通过 GCP 网页 SSH (IAP) 登录，可收窄为 --source-ranges=35.235.240.0/20；后续改用 Tailscale 内网 SSH 后也可直接删除公网 22 规则
 gcloud compute firewall-rules create vpc-ipv6-allow-ssh-v4 \
   --network=vpc-ipv6 --allow=tcp:22 --source-ranges=0.0.0.0/0 --direction=INGRESS
 gcloud compute firewall-rules create vpc-ipv6-allow-ssh-v6 \
@@ -193,12 +209,12 @@ gcloud compute firewall-rules create vpc-ipv6-allow-icmp-v4 \
 gcloud compute firewall-rules create vpc-ipv6-allow-icmp-v6 \
   --network=vpc-ipv6 --allow=58 --source-ranges=::/0 --direction=INGRESS
 
-# 4. 面板端口 (TCP 8443) 仅允许 Cloudflare 官方 IPv4 回源节点
+# 4. 面板端口 (TCP 8443) 仅允许 Cloudflare 官方 IPv4 回源节点（实时清单：https://www.cloudflare.com/ips-v4）
 gcloud compute firewall-rules create vpc-ipv6-allow-cf-panel-v4 \
   --network=vpc-ipv6 --allow=tcp:8443 --direction=INGRESS \
   --source-ranges="173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22"
 
-# 5. 面板端口 (TCP 8443) 仅允许 Cloudflare 官方 IPv6 回源节点
+# 5. 面板端口 (TCP 8443) 仅允许 Cloudflare 官方 IPv6 回源节点（实时清单：https://www.cloudflare.com/ips-v6）
 gcloud compute firewall-rules create vpc-ipv6-allow-cf-panel-v6 \
   --network=vpc-ipv6 --allow=tcp:8443 --direction=INGRESS \
   --source-ranges="2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
@@ -220,12 +236,12 @@ cat << 'EOF' | sudo tee /etc/sysctl.d/98-tcp-tune.conf
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 
-# 读写缓冲区配置 (适配 1GB 内存与跨洋网络 BDP)
+# 单连接读写缓冲区上限设 16 MB（适配个人轻量并发与跨洋网络 BDP）
+# 不要手写偏大的 net.ipv4.tcp_mem（单位是 4 KiB 页），交由内核按 1 GB 物理内存自动计算背压上限以防 OOM
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
 net.ipv4.tcp_rmem = 4096 87380 16777216
 net.ipv4.tcp_wmem = 4096 65536 16777216
-net.ipv4.tcp_mem = 65536 131072 262144
 
 # 连接握手优化、关闭空闲慢启动与开启路径 MTU 探测
 net.ipv4.tcp_fastopen = 3
@@ -249,6 +265,12 @@ sudo sysctl --system
 ```bash
 # 安装 zram-tools 工具包
 sudo apt-get update && sudo apt-get install -y zram-tools
+
+# 显式指定压缩算法与容量比例（避免不同 Debian 版本默认值差异）
+cat << 'EOF' | sudo tee /etc/default/zramswap
+ALGO=zstd
+PERCENT=50
+EOF
 
 # 重启服务使配置生效
 sudo systemctl restart zramswap
@@ -275,21 +297,20 @@ bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.
 
 为了避免暴露 VPS 真实 IP，面板访问全程经由 Cloudflare CDN 反代：
 
-1. **DNS 记录配置**：在 Cloudflare 控制台中，为面板专用子域名（如 `panel.example.com`）分别添加：
-    - `A` 记录：指向 VPS 的外部 IPv4 地址；
-    - `AAAA` 记录：指向 VPS 的外部 IPv6 地址；
-    - 确保两条记录的代理状态均处于开启（开启橙色云朵代理）。
-2. **部署源站证书**：
-    - 进入 Cloudflare 控制台的 **SSL/TLS → 源服务器（Origin Server）**；
-    - 点击“创建证书”，生成 15 年有效期的 Origin Certificate；
-    - 将证书公钥保存至 VPS 的 `/etc/x-ui/cert.pem`，将私钥保存至 `/etc/x-ui/privkey.pem`；
-    - 登录 3x-ui 网页后台的 **面板设置**，在公钥文件与密钥文件路径中填入上述绝对路径，保存并重启面板。
-3. **传输协议策略配置**：
-    - 在 Cloudflare 控制台将加密模式设置为 **完全（严格）/ Full (Strict)**；
-    - 在 **网络（Network）** 选项中，确保开启 **WebSockets** 与 **HTTP/2 到源服务器**，以保证后台监控图表正常长连接刷新。
+{{< steps >}}
+{{< step number="1" title="配置双栈 DNS 记录" >}}
+在 Cloudflare 控制台中，为面板专用子域名（如 `panel.example.com`）分别添加指向 VPS 外部 IPv4 的 `A` 记录和指向外部 IPv6 的 `AAAA` 记录，并确保两条记录都开启代理状态（橙色云朵）。
+{{< /step >}}
+{{< step number="2" title="签发并部署源站证书" >}}
+进入 Cloudflare 控制台的 **SSL/TLS → 源服务器（Origin Server）** 创建 15 年有效期的 Origin Certificate，将证书公钥写入 `/etc/x-ui/cert.pem`、私钥写入 `/etc/x-ui/privkey.pem`；再到 `3x-ui` 后台 **面板设置** 填入两处绝对路径并保存重启。
+{{< /step >}}
+{{< step number="3" title="开启严格 TLS 与长连接传输" >}}
+在 Cloudflare 将加密模式设为 **完全（严格）/ Full (Strict)**，并在 **网络（Network）** 中确认开启 **WebSockets** 与 **HTTP/2 到源服务器**，保证面板实时监控图表正常刷新。
+{{< /step >}}
+{{< /steps >}}
 
 > [!TIP]
-> 完成上述配置后，由于 GCP 防火墙已限制 8443 端口仅允许 Cloudflare 官方网段接入，任何直接探测 `https://<VPS_IP>:8443/` 的请求都会被系统防火墙静默丢弃（Drop），公网扫描无法直接探测到面板端口。
+> 完成上述配置后，由于 GCP VPC 防火墙已限制 `8443` 端口仅允许 Cloudflare 官方网段接入，任何直接探测 `https://<VPS_IP>:8443/` 的请求都会被 GCP VPC 防火墙静默丢弃（Drop），公网扫描无法直接触达面板端口。
 
 ### 3. 配置 VLESS + Reality 入站与防超额配额
 
@@ -316,116 +337,120 @@ bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.
 
 ### 1. 完整配置样例
 
-在客户端中创建配置文件并应用：
+以下配置直接使用 Mihomo 内置的 `GEOSITE` / `GEOIP` 规则集（无需额外配置 `rule-providers`），替换尖括号内的节点参数即可直接导入生效：
 
-```yaml
-mixed-port: 7897
-allow-lan: false
-ipv6: true
-mode: rule
-log-level: info
-unified-delay: true
-tcp-concurrent: true
-find-process-mode: off
-
-dns:
-    enable: true
-    ipv6: true
-    enhanced-mode: fake-ip
-    fake-ip-range: 198.18.0.1/16
-    respect-rules: true
-    default-nameserver:
-        - 223.5.5.5
-        - 119.29.29.29
-    proxy-server-nameserver:
-        - https://dns.alidns.com/dns-query
-        - https://doh.pub/dns-query
-    direct-nameserver:
-        - https://doh.pub/dns-query
-        - https://dns.alidns.com/dns-query
-    nameserver:
-        - https://dns.cloudflare.com/dns-query#PROXY
-        - https://dns.google/dns-query#PROXY
-    nameserver-policy:
-        "geosite:category-ads-all": rcode://success
-        "geosite:cn":
-            - https://doh.pub/dns-query
-            - https://dns.alidns.com/dns-query
-
-tun:
-    enable: true
-    stack: mixed
-    auto-route: true
-    auto-detect-interface: true
-    strict-route: true
-    dns-hijack:
-        - any:53
-        - tcp://any:53
-
-proxies:
-    - name: "GCP-Reality-IPv6"
-      type: vless
-      server: "<VPS_IPv6>"
-      port: 443
-      uuid: "<UUID>"
-      network: tcp
-      tls: true
-      udp: true
-      flow: xtls-rprx-vision
-      servername: www.apple.com
-      client-fingerprint: chrome
-      ip-version: ipv6
-      reality-opts:
-          public-key: "<PUBLIC_KEY>"
-          short-id: "<SHORT_ID>"
-          support-x25519mlkem768: true
-
-    - name: "GCP-Reality-IPv4"
-      type: vless
-      server: "<VPS_IPv4>"
-      port: 443
-      uuid: "<UUID>"
-      network: tcp
-      tls: true
-      udp: true
-      flow: xtls-rprx-vision
-      servername: www.apple.com
-      client-fingerprint: chrome
-      ip-version: ipv4
-      reality-opts:
-          public-key: "<PUBLIC_KEY>"
-          short-id: "<SHORT_ID>"
-          support-x25519mlkem768: true
-
-proxy-groups:
-    - name: "PROXY"
-      type: select
-      proxies:
-          - "AUTO-URLTEST"
-          - "GCP-Reality-IPv6"
-          - "GCP-Reality-IPv4"
-
-    - name: "AUTO-URLTEST"
-      type: url-test
-      url: "https://www.gstatic.com/generate_204"
-      interval: 180
-      tolerance: 50
-      timeout: 3000
-      lazy: true
-      proxies:
-          - "GCP-Reality-IPv6"
-          - "GCP-Reality-IPv4"
-
-rules:
-    - RULE-SET,private,DIRECT
-    - DOMAIN,panel.example.com,PROXY
-    - DOMAIN-SUFFIX,example.com,DIRECT
-    - RULE-SET,category-ads-all,REJECT
-    - RULE-SET,google,PROXY
-    - RULE-SET,cn,DIRECT
-    - RULE-SET,cn-ip,DIRECT
-    - MATCH,PROXY
-```
+> [!TIP]- 点击展开完整 Mihomo 双栈配置样例（YAML）
+>
+> ```yaml
+> mixed-port: 7897
+> allow-lan: false
+> ipv6: true
+> mode: rule
+> log-level: info
+> unified-delay: true
+> tcp-concurrent: true
+> find-process-mode: off
+>
+> dns:
+>     enable: true
+>     ipv6: true
+>     enhanced-mode: fake-ip
+>     fake-ip-range: 198.18.0.1/16
+>     respect-rules: true
+>     default-nameserver:
+>         - 223.5.5.5
+>         - 119.29.29.29
+>     proxy-server-nameserver:
+>         - https://dns.alidns.com/dns-query
+>         - https://doh.pub/dns-query
+>     direct-nameserver:
+>         - https://doh.pub/dns-query
+>         - https://dns.alidns.com/dns-query
+>     nameserver:
+>         - https://dns.cloudflare.com/dns-query#PROXY
+>         - https://dns.google/dns-query#PROXY
+>     nameserver-policy:
+>         "geosite:category-ads-all": rcode://success
+>         "geosite:cn":
+>             - https://doh.pub/dns-query
+>             - https://dns.alidns.com/dns-query
+>
+> tun:
+>     enable: true
+>     stack: mixed
+>     auto-route: true
+>     auto-detect-interface: true
+>     strict-route: true
+>     dns-hijack:
+>         - any:53
+>         - tcp://any:53
+>
+> proxies:
+>     - name: "GCP-Reality-IPv6"
+>       type: vless
+>       server: "<VPS_IPv6>"
+>       port: 443
+>       uuid: "<UUID>"
+>       network: tcp
+>       tls: true
+>       udp: true
+>       flow: xtls-rprx-vision
+>       servername: www.apple.com
+>       client-fingerprint: chrome
+>       # server 填字面 IP 时无解析差异；若后续改填双栈域名，ip-version 会强制走 IPv6/IPv4
+>       ip-version: ipv6
+>       reality-opts:
+>           public-key: "<PUBLIC_KEY>"
+>           short-id: "<SHORT_ID>"
+>           support-x25519mlkem768: true
+>
+>     - name: "GCP-Reality-IPv4"
+>       type: vless
+>       server: "<VPS_IPv4>"
+>       port: 443
+>       uuid: "<UUID>"
+>       network: tcp
+>       tls: true
+>       udp: true
+>       flow: xtls-rprx-vision
+>       servername: www.apple.com
+>       client-fingerprint: chrome
+>       ip-version: ipv4
+>       reality-opts:
+>           public-key: "<PUBLIC_KEY>"
+>           short-id: "<SHORT_ID>"
+>           support-x25519mlkem768: true
+>
+> proxy-groups:
+>     - name: "PROXY"
+>       type: select
+>       proxies:
+>           - "AUTO-URLTEST"
+>           - "GCP-Reality-IPv6"
+>           - "GCP-Reality-IPv4"
+>
+>     - name: "AUTO-URLTEST"
+>       type: url-test
+>       url: "https://www.gstatic.com/generate_204"
+>       interval: 180
+>       tolerance: 50
+>       timeout: 3000
+>       lazy: true
+>       proxies:
+>           - "GCP-Reality-IPv6"
+>           - "GCP-Reality-IPv4"
+>
+> rules:
+>     - GEOSITE,private,DIRECT
+>     - GEOIP,private,DIRECT,no-resolve
+>     - DOMAIN,panel.example.com,PROXY
+>     - DOMAIN-SUFFIX,example.com,DIRECT
+>     - GEOSITE,category-ads-all,REJECT
+>     - GEOSITE,google,PROXY
+>     - GEOSITE,cn,DIRECT
+>     - GEOIP,cn,DIRECT,no-resolve
+>     - MATCH,PROXY
+> ```
 
 ### 2. 关键配置解析
 
@@ -437,51 +462,57 @@ rules:
 
 ## 六、 实战部署中的 3 个典型深坑总结
 
-在实际部署与使用中，以下 3 个网络与配置问题较为常见：
+{{< accordion mode="collapse" separated="true" >}}
+{{< accordionItem title="1. 校园网拦截 8443 端口与规则顺序配置不当" open="true" >}}
+- **故障现象**：在高校校园网或企业内网环境下，浏览器打开 `https://panel.example.com:8443/<路径>/` 时能显示前端框架，但 API 请求与 WebSocket 连接持续报 `NetworkError`。
+- **原因分析**：部分出口网关拦截非标准 HTTPS 端口（如 `8443`）。若主域名被分流规则匹配成 `DIRECT`，浏览器会尝试直连 Cloudflare 边缘节点的 `8443` 端口，握手直接失败。
+- **解决方案**：在规则链中把面板域名单独指定为 `PROXY`，且必须写在主域名 `DIRECT` 规则之前：
 
-### 1. 校园网拦截 8443 端口与规则顺序配置不当
+```yaml
+rules:
+    - DOMAIN,panel.example.com,PROXY
+    - DOMAIN-SUFFIX,example.com,DIRECT
+```
 
-- **故障现象**：在受控网络（如部分高校校园网、企业内网）环境下，浏览器打开 `https://panel.example.com:8443/<路径>/` 界面时，页面虽然能显示框架（来自本地缓存），但所有 API 请求与 WebSocket 连接均持续报错 `NetworkError`。
-- **原因分析**：部分受控网络网关配置了严格的出口端口过滤，默认拦截非标准 HTTPS 端口（如 8443）。若此时客户端的分流规则将个人主域名解析为 `DIRECT`（直连），浏览器就会尝试绕过代理直连 Cloudflare CDN 边缘节点的 8443 端口，导致握手失败。
-- **解决方案**：在客户端规则链中，将面板域名单独提出来指定为 `PROXY`，且规则位置必须高于主域名的 `DIRECT`：
-    ```yaml
-    rules:
-        - DOMAIN,panel.example.com,PROXY
-        - DOMAIN-SUFFIX,example.com,DIRECT
-    ```
-    这样访问面板的所有请求均先通过已放行的 443 代理隧道传输至 VPS，再借由代理隧道出站访问 Cloudflare CDN 回源，从而避开本地网络的端口限制。
-
-### 2. VPC 防火墙遗漏 `--network` 与缺少 ICMPv6
-
-- **故障现象**：配置完成后，IPv4 节点正常，但 IPv6 节点出现异常：TLS 握手能通过，小体积 HTTP 请求也能响应，但一旦发起并发请求、大文件下载或访问大体积媒体内容，传输会停滞并最终超时报错。
+这样访问面板的流量会先经放行的 `443` 代理隧道到达 VPS，再由出口访问 Cloudflare CDN 回源。
+{{< /accordionItem >}}
+{{< accordionItem title="2. VPC 防火墙遗漏 --network 与缺少 ICMPv6（Path MTU 黑洞）" >}}
+- **故障现象**：IPv4 节点正常，IPv6 节点能完成 TLS 握手和极小请求，但并发访问或下载大文件时卡死超时。
 - **原因分析**：
-    1. 执行 `gcloud compute firewall-rules create` 时若未带 `--network=vpc-ipv6` 参数，规则会默认写入 GCP 的 `default` 网络，导致自定义 VPC 内的规则未生效。
-    2. IPv6 不支持中间路由器分片，完全依赖路径 MTU 发现机制（Path MTU Discovery, PMTUD）。PMTUD 依赖 ICMPv6 的“Packet Too Big”报文（协议号 58）。若防火墙仅放行了 IPv4 ICMP 而遗漏了协议号 58，中间路由器返回的分片指示报文会被丢弃，形成 Path MTU 黑洞，导致超过 MTU 的长数据包无法送达。
-- **排查命令**：检查规则列表中是否包含协议号为 58 的放行规则：
-    ```bash
-    gcloud compute firewall-rules list --filter="network:vpc-ipv6"
-    ```
+  1. 创建防火墙规则漏加 `--network=vpc-ipv6` 时，规则默认挂到 `default` 网络，自定义 VPC 下并不生效。
+  2. IPv6 不支持中间路由器分片，完全依赖路径 MTU 发现（PMTUD）与 ICMPv6 Packet Too Big（协议号 `58`）。若只放行了 IPv4 ICMP 而漏掉协议号 `58`，大包会被静默丢弃形成黑洞。
+- **排查命令**：核对目标 VPC 下是否存在协议号 `58` 的放行规则：
 
-### 3. `curl -I` 探测 3x-ui 面板返回 404 状态码
+```bash
+gcloud compute firewall-rules list --filter="network:vpc-ipv6"
+```
+{{< /accordionItem >}}
+{{< accordionItem title="3. curl -I 探测 3x-ui 面板返回 404 状态码" >}}
+- **故障现象**：执行 `curl -I https://panel.example.com:8443/<随机路径>/` 返回 `HTTP/2 404`，容易误判为 CDN 回源失败或面板挂掉。
+- **原因分析**：`3x-ui` 基于 Go Gin 框架构建，路由仅注册了 `GET` 与 `POST`，未注册 `HEAD`（`curl -I` 发出的请求方法），因此直接返回 `404`。
+- **正确探测指令**：改用 `GET` 探测状态码：
 
-- **故障现象**：部署完面板后，在终端执行 `curl -I https://panel.example.com:8443/<随机路径>/` 验证连通性，终端返回 `HTTP/2 404`，容易被误判为 Cloudflare CDN 反代失败或后端服务未启动。
-- **原因分析**：3x-ui 的 Web 服务基于 Go Gin 框架构建，其路由表仅注册了 `GET` 与 `POST` 方法，并未针对 `HEAD` 请求（`curl -I` 所发送的方法）注册处理器。接收到 HEAD 请求时，Gin 框架默认返回 404 Not Found。
-- **正确探测指令**：使用完整的 `GET` 请求获取 HTTP 状态码：
-    ```bash
-    curl -s -o /dev/null -w "%{http_code}\n" "https://panel.example.com:8443/<随机路径>/"
-    # 正常状态应输出 200
-    ```
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" "https://panel.example.com:8443/<随机路径>/"
+# 正常状态应输出 200
+```
+{{< /accordionItem >}}
+{{< /accordion >}}
+
+需要进一步拆解 `curl` 的 `HEAD` / `GET` 差异、TLS 握手与 `-w` 阶段耗时排查技巧时，可以参考：
+
+{{< article link="/posts/linux-cmd-curl/" showSummary=true >}}
 
 ---
 
 ## 结语
 
-利用 GCP Always Free 的 e2-micro 搭配 Standard 网络层级，可以在控制成本（每月仅 IPv4 保留费约 $3.6，或纯 IPv6 零费用）的前提下，获得一个线路相对稳定的自建双栈代理节点。
+搭配 GCP Always Free 的 `e2-micro` 与 Standard 网络层级，可以在每月仅支付外部 IPv4 保留费（约 `$3.60 ~ $3.72`，或采用纯 IPv6 零费用）的前提下稳定运行双栈节点。上线后记得在 GCP Billing 中设置月度预算告警，并在首周核对实际出站流量是否准确落入 Standard Tier 免费额度。
 
 ---
 
 ## 参考与致谢
 
-本方案关于 GCP Compute Engine 在 Standard 网络服务层级下启用外部 IPv6 双栈的核心设计，灵感与参考源自 Reddit 社区讨论：
+本方案关于 GCP Compute Engine 在 Standard 网络服务层级下启用外部 IPv6 双栈的核心设计，参考自以下社区讨论：
 
-- [How to use ipv6 in compute engine with standard network? - Reddit](https://www.reddit.com/r/googlecloud/comments/1x6zjj7/how_to_use_ipv6_in_compute_engine_with_standard/pht061u/?utm_source=embedv2&utm_medium=comment_embed&utm_content=action_bar&embed_host_url=https%3A%2F%2Fpublish.reddit.com%2Fembed&utm_source=share&utm_medium=mweb3x&utm_name=post_embed&utm_term=1&utm_content=1)
+- [How to use ipv6 in compute engine with standard network? - Reddit](https://www.reddit.com/r/googlecloud/comments/1x6zjj7/how_to_use_ipv6_in_compute_engine_with_standard/pht061u/)

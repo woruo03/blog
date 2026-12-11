@@ -1,7 +1,7 @@
 ---
 title: "Fedora 45 折腾 AIC8800D80 (AX900M) USB 免驱网卡"
 date: 2026-11-22
-lastmod: 2026-11-29
+lastmod: 2026-12-10
 description: "记录在 Fedora 45（Linux 7.3.4 内核）下驱动 AX900M（爱科微 AIC8800D80）免驱双模 USB 网卡的过程：从默认识别为 U 盘脱壳、设备超时断开时序、DKMS 驱动编译，到 lsusb -t 接口分流与 aic_zlp_quirk 蓝牙补丁验证。"
 summary: "详细记录 AX900M（AIC8800D80）双模网卡在 Fedora 45 下从存储态脱壳、DKMS 驱动编译，到 Wi-Fi 与蓝牙正常工作的实战排障记录。"
 tags:
@@ -26,7 +26,7 @@ featureimage: "https://img.woruo03.com/posts/fedora-aic8800-wifi-bluetooth-drive
 
 但在 Linux（以内核 `7.3.4-300.fc45.x86_64` 的 Fedora 45 为例）下插入时，系统只会把它当成 U 盘挂载。因为 AIC8800D80 至今没有合并入 Linux 主线内核，系统里既没有自动脱壳切入网卡模式的 udev 规则，也没有内置固件注入模块与 Wi-Fi 驱动（蓝牙虽能被系统自带的 `btusb` 驱动认领，但缺少固件与补丁同样无法正常通信），网卡完全无法联网。
 
-本文记录在 Fedora 45 环境下从存储态脱壳、DKMS 驱动构建、固件加载时序，到 `lsusb -t` 接口分流（Interface 0/1 蓝牙与 Interface 2 Wi-Fi）以及 `aic_zlp_quirk` 补丁验证的排障过程。
+本文记录在 {{< badge >}}Fedora 45{{< /badge >}}（{{< badge >}}Linux 7.3.4{{< /badge >}}）环境下通过 {{< badge >}}DKMS{{< /badge >}} 完成存储态脱壳、驱动构建、固件加载时序，到 `lsusb -t` 接口分流（Interface 0/1 蓝牙与 Interface 2 Wi-Fi）以及 `aic_zlp_quirk` 补丁验证的排障过程。
 
 ---
 
@@ -36,19 +36,15 @@ featureimage: "https://img.woruo03.com/posts/fedora-aic8800-wifi-bluetooth-drive
 
 ### 1. 设备工作状态对照
 
-硬件状态跃迁前后对照：
-
-| 阶段 / 状态               | 设备类型识别                  | USB VID:PID                   | 核心交互模块 / 机制            | 系统呈现状态                                                                 |
-| :------------------------ | :---------------------------- | :---------------------------- | :----------------------------- | :--------------------------------------------------------------------------- |
-| **初始上电 (未装驱动)**   | USB 大容量存储 (Mass Storage) | `a69c:5721` (`Aic MSC`)       | 内核自带 `usb-storage` / SCSI  | 识别只读闪存盘 `sdb`（4.05 MB / 3.86 MiB），分区 `sdb1` 为 3.8 MB            |
+| 阶段 / 状态               | 设备类型识别                  | USB VID:PID                   | 核心交互模块 / 机制            | 系统呈现状态                                                                  |
+| :------------------------ | :---------------------------- | :---------------------------- | :----------------------------- | :---------------------------------------------------------------------------- |
+| **初始上电 (未装驱动)**   | USB 大容量存储 (Mass Storage) | `a69c:5721` (`Aic MSC`)       | 内核自带 `usb-storage` / SCSI  | 识别只读闪存盘 `sdb`（4.05 MB / 3.86 MiB），分区 `sdb1` 为 3.8 MiB            |
 | **手动/规则脱壳 (Eject)** | 块设备弹出指令                | `a69c:5721` -> 触发 eject     | `/usr/bin/eject` / SCSI 指令   | 设备注销存储形态，向 USB 总线报告固件下载态                                  |
 | **固件下载态 (Firmware)** | 固件加载准备                  | `a69c:8d80` (`AIC Wlan`)      | `aic_load_fw.ko` 驱动          | 向芯片 RAM 写入微码补丁文件与蓝牙配置参数                                    |
 | **工作态: 蓝牙接口**      | USB 蓝牙无线类 (Wireless)     | `368b:8d81` (**If 0 & If 1**) | 原生 `btusb` + `aic_zlp_quirk` | If 0 负责 HCI/ACL，If 1 负责 SCO 语音，注册蓝牙控制器（`8C:77:3B:XX:XX:FF`） |
 | **工作态: 无线网卡**      | 厂商自定义类 (Vendor)         | `368b:8d81` (**If 2**)        | `aic8800_fdrv.ko`              | 绑定无线网络接口，对接 `cfg80211` 注册 `wlan0` 网卡                          |
 
 ### 2. 驱动安装前后的状态变化流程
-
-设备在驱动安装前后的逻辑链路对比如下：
 
 {{< mermaid >}}
 flowchart TD
@@ -64,9 +60,9 @@ end
         InsertB["网卡插入 USB 端口 (t = 0.0s)"] --> Enum5721B["初始上电识别为 a69c:5721 (虚拟 U 盘存储态)"]
         Enum5721B --> UdevTrigger["usb-storage 生成 /dev/sdb 块设备"]
         UdevTrigger --> RuleAction["aic.rules 匹配 block 子系统，执行 /usr/bin/eject"]
-        RuleAction --> Enum8D80["t ≈ +2.8s 脱壳重枚举为 a69c:8d80 (AIC Wlan)"]
+        RuleAction --> Enum8D80["t ≈ +2s 脱壳重枚举为 a69c:8d80 (AIC Wlan)"]
         Enum8D80 --> LoadFW["aic_load_fw 立即灌入固件微码 (约 1 秒完成)"]
-        LoadFW --> CompositeEnum["t ≈ +3.8s 固件启动，重枚举为最终工作态 368b:8d81"]
+        LoadFW --> CompositeEnum["t ≈ +4s 固件启动，重枚举为最终工作态 368b:8d81"]
         CompositeEnum --> IF01["Interface 0/1 (蓝牙) ──▶ btusb 接管，注册蓝牙控制器并挂接 aic_zlp_quirk"]
         CompositeEnum --> IF2["Interface 2 (无线) ──▶ aic8800_fdrv 接管并注册 wlan0"]
     end
@@ -87,45 +83,47 @@ end
 
 ### 1. 默认识别为只读存储设备
 
-在 Fedora 45 上插入网卡后，网络和蓝牙设置中没有新设备出现。执行 `lsblk` 检查存储设备：
+在 Fedora 45 上插入网卡后，网络和蓝牙设置中没有新设备出现；执行 `lsblk` 可以看到多出了一个 `3.9M` 只读可移动盘 `sdb`（分区 `sdb1` 为 `3.8M`）：
 
-**插入前系统磁盘拓扑**：
-
-```bash
-❯ lsblk
-NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
-sda           8:0    0 931.5G  0 disk
-├─sda1        8:1    0   600M  0 part /boot/efi
-├─sda2        8:2    0     2G  0 part /boot
-└─sda3        8:3    0 928.9G  0 part /home
-                                      /
-zram0       251:0    0     8G  0 disk [SWAP]
-nvme0n1     259:0    0 476.9G  0 disk
-├─nvme0n1p1 259:1    0   100M  0 part
-├─nvme0n1p2 259:2    0    16M  0 part
-├─nvme0n1p3 259:3    0 299.3G  0 part
-└─nvme0n1p4 259:4    0   583M  0 part
-```
-
-**插入网卡后**，系统磁盘列表中多出了一个 3.9MB 的只读可移动设备：
-
-```bash
-❯ lsblk
-NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
-sda           8:0    0 931.5G  0 disk
-├─sda1        8:1    0   600M  0 part /boot/efi
-├─sda2        8:2    0     2G  0 part /boot
-└─sda3        8:3    0 928.9G  0 part /home
-                                      /
-sdb           8:16   1   3.9M  1 disk
-└─sdb1        8:17   1   3.8M  1 part
-zram0       251:0    0     8G  0 disk [SWAP]
-nvme0n1     259:0    0 476.9G  0 disk
-├─nvme0n1p1 259:1    0   100M  0 part
-├─nvme0n1p2 259:2    0    16M  0 part
-├─nvme0n1p3 259:3    0 299.3G  0 part
-└─nvme0n1p4 259:4    0   583M  0 part
-```
+> [!NOTE]- 点击展开插入前后完整 `lsblk` 磁盘拓扑对比
+>
+> **插入前**：
+>
+> ```bash
+> ❯ lsblk
+> NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+> sda           8:0    0 931.5G  0 disk
+> ├─sda1        8:1    0   600M  0 part /boot/efi
+> ├─sda2        8:2    0     2G  0 part /boot
+> └─sda3        8:3    0 928.9G  0 part /home
+>                                       /
+> zram0       251:0    0     8G  0 disk [SWAP]
+> nvme0n1     259:0    0 476.9G  0 disk
+> ├─nvme0n1p1 259:1    0   100M  0 part
+> ├─nvme0n1p2 259:2    0    16M  0 part
+> ├─nvme0n1p3 259:3    0 299.3G  0 part
+> └─nvme0n1p4 259:4    0   583M  0 part
+> ```
+>
+> **插入后**：
+>
+> ```bash
+> ❯ lsblk
+> NAME        MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+> sda           8:0    0 931.5G  0 disk
+> ├─sda1        8:1    0   600M  0 part /boot/efi
+> ├─sda2        8:2    0     2G  0 part /boot
+> └─sda3        8:3    0 928.9G  0 part /home
+>                                       /
+> sdb           8:16   1   3.9M  1 disk
+> └─sdb1        8:17   1   3.8M  1 part
+> zram0       251:0    0     8G  0 disk [SWAP]
+> nvme0n1     259:0    0 476.9G  0 disk
+> ├─nvme0n1p1 259:1    0   100M  0 part
+> ├─nvme0n1p2 259:2    0    16M  0 part
+> ├─nvme0n1p3 259:3    0 299.3G  0 part
+> └─nvme0n1p4 259:4    0   583M  0 part
+> ```
 
 通过 `lsusb` 查看 USB 总线枚举情况：
 
@@ -157,7 +155,7 @@ Bus 002 Device 002: ID 174c:2362 ASMedia Technology Inc. ASM2364
 [Sun Nov 22 12:56:25 2026] sd 4:0:0:0: [sdb] Attached SCSI removable disk
 ```
 
-网卡呈现为容量 7904 扇区（4.05 MB / 3.86 MiB）的只读 SCSI 闪存盘（`AIC flash`），分区 `sdb1` 为 3.8 MB。
+网卡呈现为容量 7904 扇区（4.05 MB / 3.86 MiB）的只读 SCSI 闪存盘（`AIC flash`），分区 `sdb1` 为 3.8 MiB。
 
 ### 2. 手动弹出与 12 秒超时重置
 
@@ -177,7 +175,7 @@ Bus 002 Device 002: ID 174c:2362 ASMedia Technology Inc. ASM2364
 [Sun Nov 22 13:02:14 2026] sd 4:0:0:0: [sdb] Attached SCSI removable disk
 ```
 
-#### 状态流转时序：
+#### 状态流转时序
 
 1. **12:56:24**：网卡插入，默认以 `a69c:5721` 识别为存储设备，生成 `/dev/sdb`；
 2. **13:01:40 ~ 13:01:41**：手动执行 `sudo eject /dev/sdb`，网卡收到 SCSI 弹出指令后断开设备 9，切入 `a69c:8d80`（`AIC Wlan` 固件下载态，枚举为设备 10）；
@@ -224,105 +222,105 @@ drwxr-xr-x. 1 user user   18 Nov 22 13:09 usb_modeswitch/
 sudo ./install.sh
 ```
 
-**在 Fedora 45 下的安装输出**：
-
-```text
-╔════════════════════════════════════════════════════════════════╗
-║ AIC8800D80 WiFi 6 Driver - Universal Installer (DKMS)          ║
-║ Version 2.0.4 (Fixed)                                          ║
-╚════════════════════════════════════════════════════════════════╝
-
-==> Checking Secure Boot status...
-[SUCCESS] Secure Boot is disabled or not present.
-
-==> Detecting package manager and distribution...
-[SUCCESS] Detected: Fedora/RHEL (dnf)
-
-==> Installing dependencies...
-[INFO] Installing: dkms make gcc mokutil util-linux usb_modeswitch...
-Updating and loading repositories:
-Last metadata expiration check: 2:20:59 ago on 2026-11-22 02:51:07.
-Repositories loaded.
-Package "dkms-3.4.4-1.fc45.noarch" is already installed.
-Package "make-1:4.4.1-13.fc45.x86_64" is already installed.
-Package "gcc-16.2.1-3.fc45.x86_64" is already installed.
-Package "mokutil-2:0.7.2-7.fc45.x86_64" is already installed.
-Package "util-linux-2.42.4-1.fc45.x86_64" is already installed.
-Package "usb_modeswitch-2.6.2-6.fc45.x86_64" is already installed.
-
-Nothing to do.
-[INFO] Installing kernel headers for 7.3.4-300.fc45.x86_64 and future kernels...
-Updating and loading repositories:
-Last metadata expiration check: 2:21:00 ago on 2026-11-22 02:51:07.
-Repositories loaded.
-Package "kernel-devel-7.3.4-300.fc45.x86_64" is already installed.
-Package "kernel-devel-7.3.4-300.fc45.x86_64" is already installed.
-
-Nothing to do.
-[SUCCESS] Dependencies installed successfully.
-
-==> Checking DKMS configuration...
-[SUCCESS] Using /home/user/codespace/aic8800d80/dkms.conf
-
-==> Test-building the driver for 7.3.4-300.fc45.x86_64 before replacing the existing installation...
-[SUCCESS] Test build succeeded.
-
-==> Installing firmware...
-[INFO] Installing firmware for all chip variants...
-[INFO] Copying aic8800 firmware to /lib/firmware/aic8800...
-[INFO] Copying aic8800D80 firmware to /lib/firmware/aic8800D80...
-[INFO] Copying aic8800D80N firmware to /lib/firmware/aic8800D80N...
-[INFO] Copying aic8800D80X2 firmware to /lib/firmware/aic8800D80X2...
-[INFO] Copying aic8800DC firmware to /lib/firmware/aic8800DC...
-[INFO] Copying aic8800DLN firmware to /lib/firmware/aic8800DLN...
-[SUCCESS] Firmware installed for all supported chip variants.
-[INFO] Installing udev rules to /etc/udev/rules.d/aic.rules...
-[SUCCESS] Udev rules installed successfully.
-[INFO] If an adapter in mass-storage mode is already plugged in, unplug and replug it.
-[INFO] Installing usb_modeswitch configuration to /etc/usb_modeswitch.d/1111:1111...
-[SUCCESS] USB modeswitch configuration installed successfully.
-[SUCCESS] Firmware installed successfully.
-
-==> Installing driver via DKMS...
-[INFO] Copying source files to /usr/src/aic8800-1.0.0...
-[INFO] Adding module to DKMS...
-[INFO] Building module (this may take a few minutes)...
-[SUCCESS] Module built successfully.
-[INFO] Installing module...
-[SUCCESS] Module installed via DKMS.
-[INFO] The driver will automatically rebuild after kernel updates.
-
-==> Refreshing initramfs...
-[INFO] Running dracut for the current kernel...
-[SUCCESS] Initramfs refreshed successfully.
-
-==> Loading kernel modules...
-[INFO] Updating module dependencies...
-[INFO] Loading aic8800_fdrv...
-[SUCCESS] Wi-Fi module loaded successfully.
-[INFO] Waiting for module to initialize...
-[SUCCESS] Wi-Fi module is active in kernel.
-[INFO] Combo adapters use the standard btusb driver when their Bluetooth interface appears.
-
-==> Verifying installation...
-[SUCCESS] DKMS module registered: aic8800/1.0.0, 7.3.4-300.fc45.x86_64, x86_64: installed
-[INFO] Installed source: installed: 2026-11-22T05:12:40Z revision: 1a2ce4e
-[SUCCESS] Wi-Fi kernel module is loaded.
-[INFO] No Bluetooth controller is present (normal for Wi-Fi-only adapters or when no combo adapter is connected).
-[INFO] Bluetooth ZLP quirk is installed but inactive (no 368b:8d81 or a69c:8d81 device present).
-
-[INFO] Loaded AIC modules:
-aic8800_fdrv 1126400 0
-aic_load_fw 159744 1 aic8800_fdrv
-cfg80211 1740800 3 mac80211,rtl8xxxu,aic8800_fdrv
-[SUCCESS] Firmware installed for 6 chip variant(s) in /lib/firmware/
-[INFO] Checking for wireless interfaces...
-[INFO] Checking for Bluetooth interfaces on combo adapters...
-
-╔════════════════════════════════════════════════════════════════╗
-║ INSTALLATION COMPLETED SUCCESSFULLY!                           ║
-╚════════════════════════════════════════════════════════════════╝
-```
+> [!NOTE]- 点击展开 Fedora 45 下 `sudo ./install.sh` 完整安装输出（97 行）
+>
+> ```text
+> ╔════════════════════════════════════════════════════════════════╗
+> ║ AIC8800D80 WiFi 6 Driver - Universal Installer (DKMS)          ║
+> ║ Version 2.0.4 (Fixed)                                          ║
+> ╚════════════════════════════════════════════════════════════════╝
+>
+> ==> Checking Secure Boot status...
+> [SUCCESS] Secure Boot is disabled or not present.
+>
+> ==> Detecting package manager and distribution...
+> [SUCCESS] Detected: Fedora/RHEL (dnf)
+>
+> ==> Installing dependencies...
+> [INFO] Installing: dkms make gcc mokutil util-linux usb_modeswitch...
+> Updating and loading repositories:
+> Last metadata expiration check: 2:20:59 ago on 2026-11-22 02:51:07.
+> Repositories loaded.
+> Package "dkms-3.4.4-1.fc45.noarch" is already installed.
+> Package "make-1:4.4.1-13.fc45.x86_64" is already installed.
+> Package "gcc-16.2.1-3.fc45.x86_64" is already installed.
+> Package "mokutil-2:0.7.2-7.fc45.x86_64" is already installed.
+> Package "util-linux-2.42.4-1.fc45.x86_64" is already installed.
+> Package "usb_modeswitch-2.6.2-6.fc45.x86_64" is already installed.
+>
+> Nothing to do.
+> [INFO] Installing kernel headers for 7.3.4-300.fc45.x86_64 and future kernels...
+> Updating and loading repositories:
+> Last metadata expiration check: 2:21:00 ago on 2026-11-22 02:51:07.
+> Repositories loaded.
+> Package "kernel-devel-7.3.4-300.fc45.x86_64" is already installed.
+> Package "kernel-devel-7.3.4-300.fc45.x86_64" is already installed.
+>
+> Nothing to do.
+> [SUCCESS] Dependencies installed successfully.
+>
+> ==> Checking DKMS configuration...
+> [SUCCESS] Using /home/user/codespace/aic8800d80/dkms.conf
+>
+> ==> Test-building the driver for 7.3.4-300.fc45.x86_64 before replacing the existing installation...
+> [SUCCESS] Test build succeeded.
+>
+> ==> Installing firmware...
+> [INFO] Installing firmware for all chip variants...
+> [INFO] Copying aic8800 firmware to /lib/firmware/aic8800...
+> [INFO] Copying aic8800D80 firmware to /lib/firmware/aic8800D80...
+> [INFO] Copying aic8800D80N firmware to /lib/firmware/aic8800D80N...
+> [INFO] Copying aic8800D80X2 firmware to /lib/firmware/aic8800D80X2...
+> [INFO] Copying aic8800DC firmware to /lib/firmware/aic8800DC...
+> [INFO] Copying aic8800DLN firmware to /lib/firmware/aic8800DLN...
+> [SUCCESS] Firmware installed for all supported chip variants.
+> [INFO] Installing udev rules to /etc/udev/rules.d/aic.rules...
+> [SUCCESS] Udev rules installed successfully.
+> [INFO] If an adapter in mass-storage mode is already plugged in, unplug and replug it.
+> [INFO] Installing usb_modeswitch configuration to /etc/usb_modeswitch.d/1111:1111...
+> [SUCCESS] USB modeswitch configuration installed successfully.
+> [SUCCESS] Firmware installed successfully.
+>
+> ==> Installing driver via DKMS...
+> [INFO] Copying source files to /usr/src/aic8800-1.0.0...
+> [INFO] Adding module to DKMS...
+> [INFO] Building module (this may take a few minutes)...
+> [SUCCESS] Module built successfully.
+> [INFO] Installing module...
+> [SUCCESS] Module installed via DKMS.
+> [INFO] The driver will automatically rebuild after kernel updates.
+>
+> ==> Refreshing initramfs...
+> [INFO] Running dracut for the current kernel...
+> [SUCCESS] Initramfs refreshed successfully.
+>
+> ==> Loading kernel modules...
+> [INFO] Updating module dependencies...
+> [INFO] Loading aic8800_fdrv...
+> [SUCCESS] Wi-Fi module loaded successfully.
+> [INFO] Waiting for module to initialize...
+> [SUCCESS] Wi-Fi module is active in kernel.
+> [INFO] Combo adapters use the standard btusb driver when their Bluetooth interface appears.
+>
+> ==> Verifying installation...
+> [SUCCESS] DKMS module registered: aic8800/1.0.0, 7.3.4-300.fc45.x86_64, x86_64: installed
+> [INFO] Installed source: installed: 2026-11-22T05:12:40Z revision: 1a2ce4e
+> [SUCCESS] Wi-Fi kernel module is loaded.
+> [INFO] No Bluetooth controller is present (normal for Wi-Fi-only adapters or when no combo adapter is connected).
+> [INFO] Bluetooth ZLP quirk is installed but inactive (no 368b:8d81 or a69c:8d81 device present).
+>
+> [INFO] Loaded AIC modules:
+> aic8800_fdrv 1126400 0
+> aic_load_fw 159744 1 aic8800_fdrv
+> cfg80211 1740800 3 mac80211,rtl8xxxu,aic8800_fdrv
+> [SUCCESS] Firmware installed for 6 chip variant(s) in /lib/firmware/
+> [INFO] Checking for wireless interfaces...
+> [INFO] Checking for Bluetooth interfaces on combo adapters...
+>
+> ╔════════════════════════════════════════════════════════════════╗
+> ║ INSTALLATION COMPLETED SUCCESSFULLY!                           ║
+> ╚════════════════════════════════════════════════════════════════╝
+> ```
 
 > [!NOTE]
 > **Secure Boot 与模块签名告警**：
@@ -336,26 +334,28 @@ cfg80211 1740800 3 mac80211,rtl8xxxu,aic8800_fdrv
 
 ### 2. udev 自动脱壳规则解析
 
-安装脚本在执行时，会自动将仓库中的规则文件部署到系统的 `/etc/udev/rules.d/aic.rules`。查看其内容：
+安装脚本在执行时，会自动将仓库中的规则文件部署到系统的 `/etc/udev/rules.d/aic.rules`：
 
-```bash
-❯ cat /etc/udev/rules.d/aic.rules
-# AIC8800 USB mass-storage mode switch rules
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5721",  SYMLINK+="aicudisk", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5722",  SYMLINK+="aicudisk", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5723",  SYMLINK+="tendaudisk", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5724",  SYMLINK+="ugreenax900", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5725",  SYMLINK+="tendaudiskv2", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5726",  SYMLINK+="tendaudiskv3", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5727",  SYMLINK+="tendaudiskv4", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="572a",  SYMLINK+="tendaudiskv5", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="572c",  SYMLINK+="cudydiskv2", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="572f",  SYMLINK+="aicudisk572f", RUN+="/usr/bin/eject /dev/%k"
-ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5732",  SYMLINK+="brostrendax900bt", RUN+="/usr/bin/eject /dev/%k"
-
-# AIC8800D80 "Pandora" clone: switch 1111:1111 to its operational USB ID.
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1111", ATTR{idProduct}=="1111", ATTR{product}=="88M80*", RUN+="/bin/sh -c 'if [ -x /usr/sbin/usb_modeswitch ]; then exec /usr/sbin/usb_modeswitch -b $attr{busnum} -g $attr{devnum} -c /etc/usb_modeswitch.d/1111:1111; elif [ -x /usr/bin/usb_modeswitch ]; then exec /usr/bin/usb_modeswitch -b $attr{busnum} -g $attr{devnum} -c /etc/usb_modeswitch.d/1111:1111; fi'"
-```
+> [!NOTE]- 点击展开完整 `/etc/udev/rules.d/aic.rules` 规则
+>
+> ```bash
+> ❯ cat /etc/udev/rules.d/aic.rules
+> # AIC8800 USB mass-storage mode switch rules
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5721",  SYMLINK+="aicudisk", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5722",  SYMLINK+="aicudisk", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5723",  SYMLINK+="tendaudisk", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5724",  SYMLINK+="ugreenax900", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5725",  SYMLINK+="tendaudiskv2", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5726",  SYMLINK+="tendaudiskv3", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5727",  SYMLINK+="tendaudiskv4", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="572a",  SYMLINK+="tendaudiskv5", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="572c",  SYMLINK+="cudydiskv2", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="572f",  SYMLINK+="aicudisk572f", RUN+="/usr/bin/eject /dev/%k"
+> ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5732",  SYMLINK+="brostrendax900bt", RUN+="/usr/bin/eject /dev/%k"
+>
+> # AIC8800D80 "Pandora" clone: switch 1111:1111 to its operational USB ID.
+> ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1111", ATTR{idProduct}=="1111", ATTR{product}=="88M80*", RUN+="/bin/sh -c 'if [ -x /usr/sbin/usb_modeswitch ]; then exec /usr/sbin/usb_modeswitch -b $attr{busnum} -g $attr{devnum} -c /etc/usb_modeswitch.d/1111:1111; elif [ -x /usr/bin/usb_modeswitch ]; then exec /usr/bin/usb_modeswitch -b $attr{busnum} -g $attr{devnum} -c /etc/usb_modeswitch.d/1111:1111; fi'"
+> ```
 
 > [!IMPORTANT]
 > **脱壳规则要点**：
@@ -470,7 +470,7 @@ cat /var/log/aic8800-install.log
 
 > [!CAUTION]
 > **关于 `PERMISSIVE CUSTOM REGULATORY RULES` 的合规提醒**：
-> 在初始化日志中，驱动输出了 `CAUTION: USING PERMISSIVE CUSTOM REGULATORY RULES`。这表明该社区驱动启用了内部相对宽松的射频规则集，跳过了 Linux 内核 CRDA（Central Regulatory Domain Agent）对具体国家代码的信道与发射功率限制。用户在实际使用中需自行注意无线电频段合规。
+> 在初始化日志中，驱动输出了 `CAUTION: USING PERMISSIVE CUSTOM REGULATORY RULES`。这表明该社区驱动启用了内部相对宽松的射频规则集，跳过了内核 `cfg80211` 从 `wireless-regdb`（`/lib/firmware/regulatory.db`，Linux 5.18 起已彻底移除早期 CRDA 守护进程）加载的默认国家监管域信道与发射功率限制。用户在实际使用中需自行注意无线电频段合规。
 
 ---
 
@@ -524,11 +524,11 @@ cat /var/log/aic8800-install.log
 Controller 8C:77:3B:XX:XX:FF fedora [default]
 ```
 
-#### MAC 地址特征：
+#### MAC 地址特征
 
 网卡的物理 MAC 地址与蓝牙控制器 MAC 地址保持连续：
 
-- **Wi-Fi 硬件永久 MAC（`permaddr`）**：`8c:77:3b:xx:xx:fe`
+- **Wi-Fi 硬件永久 MAC（`permaddr`）**：`8c:77:3b:xx:xx:fe`（上文 `ip link` 中的 `link/ether 62:2b:91:...` 首位字节次低位为本地管理位，是 NetworkManager 默认启用的随机 MAC）
 - **蓝牙控制器 MAC**：`8c:77:3b:xx:xx:ff`
 
 两者物理地址连续（`...FE` 与 `...FF`），属于双模单芯片常见的设计。
@@ -545,7 +545,7 @@ nmcli device wifi connect "MyWiFi_5G" password "YourSecurePassword"
 nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi
 ```
 
-接口成功关联至无线热点并建立网络连接。
+接口成功关联至 5GHz 热点并建立网络连接（在 `nmcli` 输出中对应热点的 `IN-USE` 列会出现 `*`，也可再跑 `iw dev wlan0 link` 核对协商速率与信号强度）。
 
 ### 4. 蓝牙音频外设连接实测
 
@@ -634,9 +634,10 @@ nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi
         脚本未向 block 子系统广播全局 `udevadm trigger`，以防影响系统上其他正在读写的磁盘，因此在控制台提示：`[INFO] If an adapter in mass-storage mode is already plugged in, unplug and replug it.`。
 - **排查与解决**：
     - **方法一（重新插拔，推荐）**：将网卡拔出并重新插入，产生全新的 `add` 硬件事件触发脱壳；
-    - **方法二（手动弹出）**：在终端向存储节点下发指令强制脱壳：
+    - **方法二（手动弹出）**：先用 `lsblk` 确认虚拟闪存对应的盘符，再执行弹出（已安装 `aic.rules` 时可直接针对固定符号链接 `/dev/aicudisk` 操作，避免误弹其他磁盘）：
         ```bash
-        sudo eject /dev/sdb
+        sudo eject /dev/aicudisk
+        # 若符号链接尚未生成，核对 lsblk 后替换为实际盘符，例如 sudo eject /dev/sdb
         ```
 
 ---
@@ -653,7 +654,7 @@ nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi
     .aic1 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
     .aic1 .t-head  { font-size: 14.5px; font-weight: 700; fill: rgb(var(--color-neutral-800)); }
     .aic1 .t-lbl   { font-size: 13px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
-    .aic1 .t-sub   { font-size: 11.5px; fill: rgb(var(--color-neutral-500)); }
+    .aic1 .t-sub   { font-size: 12px; fill: rgb(var(--color-neutral-500)); }
     .aic1 .c-panel { fill: rgba(var(--color-neutral-200), 0.25); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.4; stroke-dasharray: 5 4; }
     .aic1 .c-blue   { fill: rgba(59, 130, 246, 0.14); stroke: #2563eb; stroke-width: 1.5; }
     .aic1 .c-green  { fill: rgba(16, 185, 129, 0.14); stroke: #059669; stroke-width: 1.5; }
@@ -692,7 +693,7 @@ nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi
     <text x="205" y="38" text-anchor="middle" class="t-head">宿主机（Host CPU / Linux 内核空间）</text>
     <rect x="24" y="60" width="122" height="54" rx="6" class="c-blue"/>
     <text x="85" y="84" text-anchor="middle" class="t-lbl">网络子系统</text>
-    <text x="85" y="102" text-anchor="middle" class="t-sub">cfg80211 / mac80211</text>
+    <text x="85" y="102" text-anchor="middle" class="t-sub">cfg80211 (FullMAC)</text>
     <rect x="176" y="60" width="122" height="54" rx="6" class="c-blue"/>
     <text x="237" y="84" text-anchor="middle" class="t-lbl">aic8800_fdrv.ko</text>
     <text x="237" y="102" text-anchor="middle" class="t-sub">绑定 If 2 · wlan0</text>
@@ -757,11 +758,11 @@ nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi
 1. **源码常驻**：源码被注册在 `/usr/src/aic8800-1.0.0/`，受 `dkms.conf` 规范声明。
 2. **内核安装钩子（Hook）**：当通过 `dnf update` 安装新内核时，RPM 安装后事务会触发 `/usr/bin/kernel-install`。
 3. **钩子调度**：`/usr/bin/kernel-install` 遍历执行 `/usr/lib/kernel/install.d/` 目录下的钩子脚本，其中包含 **`40-dkms.install`**。
-4. **静默构建与打包**：`40-dkms.install` 调用 `dkms autoinstall -k <NEW_KERNEL_VERSION>`，在新内核头文件目录下静默完成模块编译，并通知 `dracut` 将新模块打包入 `initramfs`。
+4. **静默构建与打包**：`40-dkms.install` 调用 `dkms autoinstall -k <NEW_KERNEL_VERSION>` 在新内核头文件目录下完成模块编译与安装，随后 `kernel-install` 按序号继续执行 `50-dracut.install` 生成新内核的 `initramfs`。
 
 > [!IMPORTANT]
 > **DKMS 的维护边界**：
-> DKMS 仅跟踪**本地安装的内核版本变化**。如果上游社区驱动本身更新修复了 Bug，DKMS 不会自动执行 `git pull`。开发者仍需手动进入驱动目录拉取最新代码，并重新执行 `sudo ./install.sh` 覆盖升级。
+> DKMS 仅跟踪**本地安装的内核版本变化**。如果上游社区驱动本身更新修复了 Bug，DKMS 不会自动执行 `git pull`。用户仍需手动进入驱动目录拉取最新代码，并重新执行 `sudo ./install.sh` 覆盖升级。
 
 ### 3. 蓝牙 ACL ZLP 补丁机制
 
@@ -802,7 +803,7 @@ cat /sys/module/aic_zlp_quirk/parameters/hook
 cat /sys/module/aic_zlp_quirk/parameters/injections
 ```
 
-当蓝牙音频外设进行高吞吐 ACL 音频数据传输时，每当数据总长命中 512 字节整倍数边界，`injections` 计数器就会实时累加。这为验证蓝牙传输稳定性提供了透明、量化的内核级观测窗口。
+当蓝牙音频外设进行高吞吐 ACL 音频数据传输时，每当数据总长命中 512 字节整倍数边界，`injections` 计数器就会实时累加。排查蓝牙音频卡顿时，可以直接观察该计数是否增长，判断 ZLP 补丁是否命中生效。
 
 ---
 
@@ -810,11 +811,17 @@ cat /sys/module/aic_zlp_quirk/parameters/injections
 
 驱动 AIC8800D80 这类“免驱”网卡，核心在于理清 USB 存储形态到网卡形态的脱壳逻辑，以及固件加载与多接口让渡的时序。配合 DKMS 与 udev 规则，可以在新内核环境下实现即插即用；而在遇到蓝牙外设卡顿或数据传输挂起时，ZLP 补丁与 sysfs 注入计数器则提供了直接的排障与观测途径。
 
+排查硬件热插拔与驱动加载时序时，常用到的内核日志检索命令可参考：
+
+{{< article link="/posts/linux-cmd-dmesg/" showSummary=true >}}
+
+{{< article link="/posts/linux-cmd-journalctl/" showSummary=true >}}
+
 ---
 
 ## 参考与致谢
 
 - 社区驱动仓库：[shenmintao/aic8800d80 - GitHub](https://github.com/shenmintao/aic8800d80)
-- Linux 内核文档：[Dynamic Kernel Module Support (DKMS) - ArchWiki](https://wiki.archlinux.org/title/Dynamic_Kernel_Module_Support)
+- ArchWiki 参考文档：[Dynamic Kernel Module Support (DKMS) - ArchWiki](https://wiki.archlinux.org/title/Dynamic_Kernel_Module_Support)
 - USB-IF 协议规范：[Universal Serial Bus Specification Revision 2.0 (Bulk Transfers & ZLP)](https://www.usb.org/document-library/usb-20-specification)
-- Fedora 内核安装规范：[Fedora Kernel Install Framework and Dracut Hooks](https://fedoraproject.org/wiki/Kernel)
+- 内核安装钩子规范：[kernel-install(8) - freedesktop.org / systemd](https://www.freedesktop.org/software/systemd/man/latest/kernel-install.html)

@@ -1,7 +1,7 @@
 ---
 title: "C++ 内存管理专题"
 date: 2026-11-28
-lastmod: 2026-11-29
+lastmod: 2026-12-10
 description: "持续整理的 C++ 内存管理笔记，涵盖虚拟内存与分页、进程内存分区、动态库装载、堆与栈、函数调用压栈、malloc 与 new/delete 底层机制以及内存对齐规则。"
 summary: "C++ 内存管理专题笔记，按从系统层到对象层的顺序整理虚拟内存与分页、进程分区与动态库装载、堆栈与压栈、malloc/brk/mmap、new/delete 原理以及内存对齐速查表。"
 tags: ["cpp", "内存管理", "虚拟内存", "分页", "malloc", "内存对齐"]
@@ -14,7 +14,7 @@ showTableOfContents: true
 showZenMode: true
 ---
 
-本文专门用来整理学习过程中记录的 C++ 内存管理笔记，按从系统层到对象层的顺序组织，后续会继续补充。
+本篇按从系统层到对象层的顺序整理 C++ 内存管理核心机制：虚拟内存与多级页表、进程内存分区与动态库装载、函数调用栈帧、`ptmalloc` 的 `brk`/`mmap` 策略、`new`/`delete` 底层实现以及结构体内存对齐（涉及 {{< badge >}}x86-64 Linux{{< /badge >}} {{< badge >}}C++11/20{{< /badge >}}）。
 
 ---
 
@@ -33,9 +33,9 @@ showZenMode: true
 
 ### 2. 分页映射与地址转换三步法
 
-分页把整个虚拟内存和物理内存空间切分成固定尺寸的连续内存块，每一块称为**页**（Page），在 Linux 下默认每页大小为 `4 KB`。
+分页把整个虚拟内存和物理内存空间切分成固定尺寸的连续内存块，每一块称为**页**（Page），在 Linux x86-64 下默认每页大小为 `4 KB`（ARM64 等架构下可配置为 4 KB / 16 KB / 64 KB）。
 
-虚拟地址与物理地址之间通过存放在内存中的**页表**建立映射，由硬件**内存管理单元（MMU）**负责把虚拟地址转换成物理地址。当进程访问的虚拟地址在页表中查不到有效映射时，系统会产生**缺页异常**，进入内核空间分配物理内存并更新进程页表，随后返回用户空间恢复进程运行：
+虚拟地址与物理地址之间通过存放在内存中的**页表**建立映射，由硬件**内存管理单元**（MMU）负责把虚拟地址转换成物理地址。当进程访问的虚拟地址在页表中查不到有效映射时，系统会产生**缺页异常**，进入内核空间分配物理内存并更新进程页表，随后返回用户空间恢复进程运行：
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 398" role="img" aria-label="虚拟内存、页表与物理内存分页映射及缺页异常示意图" xmlns="http://www.w3.org/2000/svg">
@@ -134,7 +134,7 @@ showZenMode: true
 </svg>
 </figure>
 
-在分页机制下，虚拟地址分为两部分：**页号**和**页内偏移量**。页号作为页表的下标索引（并不需要存进页表项内部），页表中保存对应物理页在物理内存里的基地址（物理页号），再与页内偏移量相加，就能精准定位到该物理页内的目标字节：
+在分页机制下，虚拟地址分为两部分：**页号**和**页内偏移量**。页号作为页表的下标索引（并不需要存进页表项内部），页表中保存对应物理页框号（PFN，左移 12 位即物理页基地址），将物理页基地址与页内偏移量相加（等价于位拼接 `(PFN << 12) | offset`），就能精准定位到该物理页内的目标字节：
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 392" role="img" aria-label="CPU 虚拟地址拆分为页号与页内偏移量，经页表定位物理页框内字节示意图" xmlns="http://www.w3.org/2000/svg">
@@ -233,16 +233,16 @@ showZenMode: true
 把虚拟内存地址切分成**页号**和**页内偏移量**两部分。
 {{< /step >}}
 {{< step number="2" title="按页号查页表" >}}
-以页号为索引，从内存中的页表查出对应的**物理页号**（物理页基地址）。
+以页号为索引，从内存中的页表查出对应的**物理页框号**（PFN），左移页偏移位数得到物理页基地址。
 {{< /step >}}
 {{< step number="3" title="拼接得到物理地址" >}}
-直接用查到的物理页基地址加上前面的页内偏移量，得到最终的**物理内存地址**。
+用物理页基地址加上页内偏移量（即 `(PFN << 12) | offset`），得到最终的**物理内存地址**。
 {{< /step >}}
 {{< /steps >}}
 
 ### 3. 多级页表与页表项
 
-以常见的 Linux x86-64 4 级页表（48 位有效虚拟地址、4 KB 页）为例，虚拟地址被拆分为四段 9 位页表索引与低 12 位页内偏移（2<sup>12</sup> = 4 KB）：每张子页表包含 2<sup>9</sup> = 512 项、每项占 8 字节，刚好占满 1 个 4 KB 物理页。Linux 内核四级名称依次为 `PGD`、`PUD`、`PMD`、`PTE`（5 级页表额外增加 `P4D`），对应 x86-64 硬件手册中的 `PML4`、`PDPT`、`PD`、`PT`。
+以常见的 Linux x86-64 4 级页表（48 位有效虚拟地址、4 KB 页）为例，虚拟地址被拆分为四段 9 位页表索引与低 12 位页内偏移（2<sup>12</sup> = 4 KB）：每张子页表包含 2<sup>9</sup> = 512 项、每项占 8 字节，刚好占满 1 个 4 KB 物理页。Linux 内核源码习惯用 `PGD`、`PUD`、`PMD`、`PTE` 家族宏统称四级页表与表项（5 级页表额外增加 `P4D`），对应 x86-64 硬件手册中的 `PML4`、`PDPT`、`PD`、`PT`（叶级页表本身称 `PT`，其中的表项称 `PTE`）。
 
 CPU 通过 `CR3` 寄存器保存当前进程顶级页表的物理基址，进程切换时更新 `CR3` 即可切换整套虚拟地址空间：
 
@@ -354,7 +354,7 @@ PT -->|无效或越权| PF["触发缺页异常，交由操作系统处理"]
 
 ### 2. 虚拟地址分布与易混细节
 
-以常见的 Linux x86-64 进程虚拟地址空间为例，从高地址到低地址大致排布如下：
+以常见的 Linux x86-64 进程虚拟地址空间（**用户态低半区**；高半区保留给操作系统内核态）为例，从高地址到低地址大致排布如下：
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 392" role="img" aria-label="Linux x86-64 进程虚拟地址空间从高地址到低地址分布示意图" xmlns="http://www.w3.org/2000/svg">
@@ -486,7 +486,7 @@ PT -->|无效或越权| PF["触发缺页异常，交由操作系统处理"]
 | **增长方向**     | x86-64 等常见架构向**低地址**增长                | 常见 `brk` 实现向**高地址**增长（大块分配走 `mmap` 映射区）        |
 | **内存碎片**     | 严格后进先出，不产生外部碎片                     | 频繁分配释放不同大小内存块易产生外部碎片                           |
 | **线程归属**     | **每个线程私有**独立调用栈，天然无竞争           | **同一进程内所有线程共享**，并发分配由分配器加锁或分区域协调       |
-| **分配失败表现** | 触发栈溢出（Stack Overflow），通常引发段错误终止 | `malloc` 返回 `NULL` / `nullptr`，普通 `new` 抛出 `std::bad_alloc` |
+| **分配失败表现** | 触发栈溢出（Stack Overflow），通常引发段错误终止 | `malloc` 返回空指针（C 中 `NULL` / C++ 中等价 `nullptr`），普通 `new` 抛出 `std::bad_alloc` |
 
 ### 2. 函数调用时的压栈与栈帧布局
 
@@ -595,29 +595,38 @@ PT -->|无效或越权| PF["触发缺页异常，交由操作系统处理"]
 | :--------------------- | :---------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
 | **分配位置**           | 移动堆顶指针，在堆区向高地址线性扩展                                                | 在堆与栈之间的文件映射区（`mmap` 区）单独映射一段匿名虚拟内存            |
 | **默认适用规模**       | 小块内存（glibc 初始默认 **< 128 KB**）                                             | 大块内存（glibc 初始默认 **≥ 128 KB**）                                  |
-| **物理页分配**         | 仅扩展虚拟地址边界，首次写入页面时触发缺页按需分配物理页                            | 仅建立虚拟映射，首次访问或写入时触发缺页按需分配物理页                   |
+| **物理页分配**         | 仅扩展虚拟地址边界；首次读映射到共享只读零页，首次写入触发 COW 分配可写物理页 | 仅建立虚拟映射；首次读映射到共享只读零页，首次写入触发 COW 分配可写物理页 |
 | **释放（`free`）行为** | 先归还用户态内存池复用；仅当堆顶存在大片连续空闲达到收缩阈值时，才调 `brk` 缩回系统 | 直接调用 `munmap` 将虚拟内存与物理页归还操作系统                         |
 | **碎片与开销**         | 系统调用次数少、复用快，但高地址块未释放时会挡住堆顶收缩，易产生碎片                | 释放彻底、不易造成堆碎片，但每次分配和释放都涉及系统调用和缺页，开销较高 |
 
 > [!NOTE]
 > `128 KB` 是 glibc `ptmalloc2` 的初始默认阈值（`M_MMAP_THRESHOLD`）。实际运行中，glibc 会根据释放的大块内存尺寸动态调高该阈值（64 位 Linux 下默认上限通常为 32 MB），以减少频繁 `mmap` / `munmap` 带来的系统调用和缺页开销。
 
-### 2. 申请 1 KB 与 1 MB 的区别
+### 2. `ptmalloc` 分配查找路径（1 KB vs 1 MB）
 
-在 glibc 默认初始配置下，对比 `malloc(1 KB)` 与 `malloc(1 MB)` 的行为差异：
+glibc `ptmalloc2` 把管理的每块内存封装为 **Chunk**，在返回给用户的可用空间之前附带头部元数据（记录块大小与前块在用标志位），因此单次申请的实际内存占用略大于请求字节数。调用 `malloc(size)` 时的逐级查找与回退路径如下：
 
-| 环节               | `malloc(1 KB)`                                                                                    | `malloc(1 MB)`                                                     |
-| :----------------- | :------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------- |
-| **与默认阈值比较** | 小于 `128 KB`                                                                                     | 大于等于 `128 KB`                                                  |
-| **分配路径**       | 优先从 `ptmalloc` 用户态空闲缓存中切分；不足时调 `brk` 扩大堆顶（通常一次多申请一部分放入内存池） | 直接调 `mmap` 在文件映射区申请独立匿名虚拟页                       |
-| **释放后去向**     | `free` 后通常留在用户态空闲链表供后续复用，不会立即归还操作系统                                   | `free` 时直接调用 `munmap` 归还操作系统                            |
-| **典型代价**       | 复用路径几乎无系统调用开销，但长期混杂分配可能留下堆内空闲空洞                                    | 释放干净不阻塞堆顶，但每次分配与释放都有系统调用和首次触碰缺页开销 |
+{{< mermaid >}}
+flowchart TB
+    Req(["调用 malloc(size)"]) --> Big{"size >= mmap 阈值？<br>（初始默认 128 KB）"}
+    Big -->|是（如 malloc 1 MB）| Mmap["直接调 mmap 申请独立匿名页<br>free 时 munmap 立即归还 OS"]
+    Big -->|否（如 malloc 1 KB）| Tcache["1. 查线程私有 tcache（无锁，glibc 2.26+）"]
+    Tcache -->|未命中| Fast["2. 查 fastbins / small bins / unsorted bin / large bins"]
+    Fast -->|未命中| Top{"top chunk（堆顶剩余）<br>空间是否足够？"}
+    Top -->|足够| Split["从 top chunk 切分返回"]
+    Top -->|不足| Brk["调 brk 扩展堆顶后再切分<br>free 后先回空闲链表复用"]
 
-### 3. `ptmalloc` 底层内存块与空闲链表简述
+    classDef hw stroke:#f59e0b,stroke-width:2px
+    classDef idx stroke:#2563eb,stroke-width:2px
+    classDef ok stroke:#10b981,stroke-width:2px
+    class Req,Big,Top hw
+    class Tcache,Fast,Split idx
+    class Mmap,Brk ok
+{{< /mermaid >}}
 
-glibc `ptmalloc2` 把管理的每块内存封装为 **Chunk**，在返回给用户的可用空间之前附带头部字段，用于记录块大小以及相邻前块是否正在使用等标志位，因此单次申请的实际内存占用略大于请求字节数。
+### 3. `ptmalloc` 空闲链表分级速查
 
-释放回内存池的空闲 Chunk 按大小与用途挂入分级链表，分配时按优先级依次查找：
+释放回内存池的空闲 Chunk 按大小与用途挂入分级链表：
 
 | 层级 / 结构                     | 作用与特点                                                                                       |
 | :------------------------------ | :----------------------------------------------------------------------------------------------- |
@@ -626,6 +635,10 @@ glibc `ptmalloc2` 把管理的每块内存封装为 **Chunk**，在返回给用�
 | **`unsorted bin`**              | 刚释放的较大块或拆分剩余块先暂存于此，供下次分配尝试复用，未命中再归类进对应 bin                 |
 | **`small bins` / `large bins`** | 分别按固定大小或大小区间维护空闲块，释放时支持与物理相邻的空闲块合并（Coalescing）以减少外部碎片 |
 | **`top chunk`**（堆顶剩余块）   | 所有空闲链表均未命中时从堆顶切分；堆顶空间仍不足时再调用 `brk` 向内核扩展                        |
+
+如果希望在实机上亲眼观测进程到底触发了 `brk` 还是 `mmap` 系统调用，可以直接配合 `strace -e trace=brk,mmap,munmap ./app` 验证：
+
+{{< article link="/posts/linux-cmd-strace/" showSummary=true >}}
 
 ---
 
@@ -641,7 +654,7 @@ glibc `ptmalloc2` 把管理的每块内存封装为 **Chunk**，在返回给用�
 | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------ |
 | **普通 `new`**           | 先循环调用已通过 `std::set_new_handler` 注册的处理函数；若未注册或仍无法腾出足够内存，最终抛出 `std::bad_alloc` 异常（**不会返回 `nullptr`**） | 用 `try-catch` 捕获 `std::bad_alloc`；对普通 `new` 的返回指针判空没有效果 |
 | **`new (std::nothrow)`** | 不抛异常，失败时返回 `nullptr`                                                                                                                 | 直接判断返回指针是否为 `nullptr`                                          |
-| **`malloc`**             | 不抛异常，失败时返回 `NULL` / `nullptr`                                                                                                        | 直接判断返回指针是否为 `NULL` / `nullptr`                                 |
+| **`malloc`**             | 不抛异常，失败时返回空指针（C 中 `NULL` / C++ 中等价 `nullptr`）                                                                               | 直接判断返回指针是否为空指针                                              |
 
 ### 2. `new` / `delete` 与 `malloc` / `free` 核心区别速查表
 
@@ -651,7 +664,7 @@ glibc `ptmalloc2` 把管理的每块内存封装为 **Chunk**，在返回给用�
 | **构造与析构** | `new` 分配后**自动调用构造函数**；`delete` 释放前**自动调用析构函数** | 只管原始字节分配与释放，**不调用**构造或析构函数                |
 | **返回值类型** | 直接返回具体类型的指针，类型安全，无需强转                            | 返回 `void*`，在 C++ 中必须显式转换为目标指针类型               |
 | **大小计算**   | 编译器按类型自动计算所需字节数                                        | 需手动计算并传入字节数（如 `sizeof(T) * n`）                    |
-| **失败表现**   | 默认抛出 `std::bad_alloc`（`nothrow` 版本返回 `nullptr`）             | 返回 `NULL` / `nullptr`                                         |
+| **失败表现**   | 默认抛出 `std::bad_alloc`（`nothrow` 版本返回 `nullptr`）             | 返回空指针（`NULL` / C++ 等价 `nullptr`）                       |
 | **是否可重载** | 可以重载 `operator new` / `operator delete` 自定义分配策略            | 标准库函数，不能按 C++ 运算符方式重载                           |
 | **扩容能力**   | 不支持直接扩容（需重新分配再迁移，或改用 `std::vector`）              | 可用 `realloc` 尝试原地扩展或搬迁内存（仅适用于平凡可拷贝数据） |
 | **释放空指针** | `delete nullptr` 与 `delete[] nullptr` 均为安全无操作                 | `free(nullptr)` 为安全无操作                                    |
@@ -688,12 +701,120 @@ glibc `ptmalloc2` 把管理的每块内存封装为 **Chunk**，在返回给用�
 | 语法 / 情形                          | 作用与规则                                                     | 注意点                                                                                                                                             |
 | :----------------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `alignof(T)`（C++11）                | 编译期查询类型 `T` 的对齐要求                                  | 返回 `std::size_t`，必为 2 的非负整数次幂                                                                                                          |
-| `alignas(N)` / `alignas(T)`（C++11） | 为类型或变量指定对齐值（如按 64 字节缓存行对齐）               | **只能放宽（增大），不能缩小**；指定小于默认对齐的非零值会编译报错                                                                                 |
+| `alignas(N)` / `alignas(T)`（C++11） | 为类型或变量指定对齐值（如按 64 字节缓存行对齐）               | `N` 须为 2 的非负整数次幂（或 0）；**只能放宽（增大），不能缩小**，指定小于默认对齐的非零值会编译报错                                               |
 | `#pragma pack(n)`                    | 设置结构体成员对齐上限（常见于协议报文、硬件寄存器等紧凑布局） | 非标准扩展但主流编译器普遍支持；**只能收紧（减小），不能增大**；缩小对齐会牺牲部分访存性能                                                         |
 | **空类 / 空结构体**                  | 独立对象的 `sizeof` 通常为 **1 字节**（对齐值 1）              | 用于保证不同独立对象拥有唯一地址；作为基类时可触发空基类优化（EBO）不占空间，C++20 的 `[[no_unique_address]]` 在支持的编译器下也可让空成员省去占位 |
-| **静态成员与普通成员函数**           | **不计入**对象 `sizeof`                                        | 静态成员位于全局 / 静态区，普通成员函数位于代码区；但含虚函数的类会多出虚表指针（64 位平台通常占 8 字节）                                          |
+| **静态成员与普通成员函数**           | **不计入**对象 `sizeof`                                        | 静态成员位于全局 / 静态区，普通成员函数位于代码区；但含虚函数的类会至少多出一个虚表指针（多继承场景可能存在多个，64 位下单个通常占 8 字节）        |
+
+### 3. 成员重排减少 Padding 图解与编译期验证
+
+同样的三个成员（两个 `char` + 一个 `int`），仅调整声明顺序就会在常见 64 位平台上产生 12 字节与 8 字节的明显差别[^1]：
+
+<figure class="not-prose my-6">
+<svg class="w-full h-auto" viewBox="0 0 820 326" role="img" aria-label="结构体成员声明顺序对内存对齐与 Padding 影响的字节偏移对比图：Bad 占 12 字节含 6 字节填充，重排后 Good 仅占 8 字节" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .vm5 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
+    .vm5 .t-title { font-size: 15px; font-weight: 700; fill: rgb(var(--color-neutral-800)); }
+    .vm5 .t-code  { font-size: 12.5px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: rgb(var(--color-neutral-800)); }
+    .vm5 .t-lbl   { font-size: 13px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
+    .vm5 .t-sub   { font-size: 12px; fill: rgb(var(--color-neutral-500)); }
+    .vm5 .t-r     { font-size: 12.5px; font-weight: 700; fill: #dc2626; }
+    .vm5 .t-g     { font-size: 12.5px; font-weight: 700; fill: #059669; }
+    .vm5 .c-blue  { fill: rgba(59, 130, 246, 0.14); stroke: #2563eb; stroke-width: 1.5; }
+    .vm5 .c-green { fill: rgba(16, 185, 129, 0.14); stroke: #059669; stroke-width: 1.5; }
+    .vm5 .c-idle  { fill: rgba(var(--color-neutral-300), 0.35); stroke: rgb(var(--color-neutral-400)); stroke-width: 1.2; stroke-dasharray: 4 3; }
+    .vm5 .c-red   { fill: rgba(239, 68, 68, 0.13); stroke: #dc2626; stroke-width: 1.4; }
+    html.dark .vm5 .t-title { fill: rgb(var(--color-neutral-100)); }
+    html.dark .vm5 .t-code  { fill: rgb(var(--color-neutral-100)); }
+    html.dark .vm5 .t-lbl   { fill: rgb(var(--color-neutral-100)); }
+    html.dark .vm5 .t-sub   { fill: rgb(var(--color-neutral-400)); }
+    html.dark .vm5 .t-r     { fill: #f87171; }
+    html.dark .vm5 .t-g     { fill: #34d399; }
+    html.dark .vm5 .c-blue  { fill: rgba(59, 130, 246, 0.22); stroke: #60a5fa; }
+    html.dark .vm5 .c-green { fill: rgba(16, 185, 129, 0.22); stroke: #34d399; }
+    html.dark .vm5 .c-idle  { fill: rgba(var(--color-neutral-700), 0.35); stroke: rgb(var(--color-neutral-600)); }
+    html.dark .vm5 .c-red   { fill: rgba(239, 68, 68, 0.22); stroke: #f87171; }
+  </style>
+  <g class="vm5">
+    <text x="410" y="26" text-anchor="middle" class="t-title">结构体成员声明顺序与 Padding 字节布局对比（alignof = 4）</text>
+    <text x="24" y="60" class="t-code">struct Bad { char a; int b; char c; };</text>
+    <text x="792" y="60" text-anchor="end" class="t-r">sizeof = 12 B（含 6 B Padding）</text>
+    <text x="56" y="84" text-anchor="middle" class="t-sub">+0</text>
+    <text x="184" y="84" text-anchor="middle" class="t-sub">+1 .. +3</text>
+    <text x="408" y="84" text-anchor="middle" class="t-sub">+4 .. +7</text>
+    <text x="568" y="84" text-anchor="middle" class="t-sub">+8</text>
+    <text x="696" y="84" text-anchor="middle" class="t-sub">+9 .. +11</text>
+    <rect x="24" y="94" width="64" height="62" rx="4" class="c-blue"/>
+    <text x="56" y="121" text-anchor="middle" class="t-lbl">a</text>
+    <text x="56" y="141" text-anchor="middle" class="t-sub">char</text>
+    <rect x="88" y="94" width="192" height="62" rx="4" class="c-idle"/>
+    <text x="184" y="121" text-anchor="middle" class="t-lbl">Padding（3 B）</text>
+    <text x="184" y="141" text-anchor="middle" class="t-sub">将 int b 推至偏移 4</text>
+    <rect x="280" y="94" width="256" height="62" rx="4" class="c-green"/>
+    <text x="408" y="121" text-anchor="middle" class="t-lbl">int b（4 B）</text>
+    <text x="408" y="141" text-anchor="middle" class="t-sub">偏移 4，满足 4 字节对齐</text>
+    <rect x="536" y="94" width="64" height="62" rx="4" class="c-blue"/>
+    <text x="568" y="121" text-anchor="middle" class="t-lbl">c</text>
+    <text x="568" y="141" text-anchor="middle" class="t-sub">char</text>
+    <rect x="600" y="94" width="192" height="62" rx="4" class="c-idle"/>
+    <text x="696" y="121" text-anchor="middle" class="t-lbl">尾部 Padding（3 B）</text>
+    <text x="696" y="141" text-anchor="middle" class="t-sub">总长凑足 4 的倍数</text>
+    <text x="24" y="204" class="t-code">struct Good { int b; char a; char c; };</text>
+    <text x="536" y="204" text-anchor="end" class="t-g">sizeof = 8 B（仅 2 B Padding）</text>
+    <text x="152" y="228" text-anchor="middle" class="t-sub">+0 .. +3</text>
+    <text x="312" y="228" text-anchor="middle" class="t-sub">+4</text>
+    <text x="376" y="228" text-anchor="middle" class="t-sub">+5</text>
+    <text x="472" y="228" text-anchor="middle" class="t-sub">+6 .. +7</text>
+    <rect x="24" y="238" width="256" height="62" rx="4" class="c-green"/>
+    <text x="152" y="265" text-anchor="middle" class="t-lbl">int b（4 B）</text>
+    <text x="152" y="285" text-anchor="middle" class="t-sub">偏移 0，零前置填充</text>
+    <rect x="280" y="238" width="64" height="62" rx="4" class="c-blue"/>
+    <text x="312" y="265" text-anchor="middle" class="t-lbl">a</text>
+    <text x="312" y="285" text-anchor="middle" class="t-sub">char</text>
+    <rect x="344" y="238" width="64" height="62" rx="4" class="c-blue"/>
+    <text x="376" y="265" text-anchor="middle" class="t-lbl">c</text>
+    <text x="376" y="285" text-anchor="middle" class="t-sub">char</text>
+    <rect x="408" y="238" width="128" height="62" rx="4" class="c-idle"/>
+    <text x="472" y="265" text-anchor="middle" class="t-lbl">尾部 Padding</text>
+    <text x="472" y="285" text-anchor="middle" class="t-sub">2 B 凑足 8 B</text>
+    <rect x="560" y="238" width="232" height="62" rx="8" class="c-green"/>
+    <text x="676" y="265" text-anchor="middle" class="t-g">单对象省 4 B（缩小 33%）</text>
+    <text x="676" y="286" text-anchor="middle" class="t-sub">密集数组更省内存与缓存行</text>
+  </g>
+</svg>
+</figure>
+
+{{< tabs >}}
+{{< tab label="默认对齐 vs 成员重排" >}}
+```cpp
+#include <cstddef>
+
+struct Bad  { char a; int b; char c; };
+struct Good { int b; char a; char c; };
+
+static_assert(sizeof(Bad) == 12 && offsetof(Bad, b) == 4 && offsetof(Bad, c) == 8);
+static_assert(sizeof(Good) == 8 && offsetof(Good, a) == 4 && offsetof(Good, c) == 5);
+```
+{{< /tab >}}
+{{< tab label="#pragma pack(1) 与 alignas(64)" >}}
+```cpp
+#include <cstddef>
+
+#pragma pack(push, 1)
+struct PackedHeader { char a; int b; char c; }; // 紧凑布局用于协议报文
+#pragma pack(pop)
+
+struct alignas(64) CacheLineCounter {           // 按 64 B 缓存行对齐，避免伪共享
+    long long count = 0;
+};
+
+static_assert(sizeof(PackedHeader) == 6 && alignof(PackedHeader) == 1);
+static_assert(sizeof(CacheLineCounter) == 64 && alignof(CacheLineCounter) == 64);
+```
+{{< /tab >}}
+{{< /tabs >}}
 
 > [!TIP]
->
-> 1. **成员声明顺序会影响 `sizeof`**：把对齐值相近或较大的成员集中排列，可减少中间填充字节。例如 `char`、`int`、`char` 交替声明在常见 64 位平台上占 12 字节，调整为 `int`、`char`、`char` 则只需 8 字节。
-> 2. **为什么要做内存对齐**：CPU 通常按字长或总线宽度对齐读取内存，未对齐访问可能被拆成多次访存并拼接，部分硬件架构甚至直接触发异常；原子操作与 SIMD 指令也常依赖严格对齐。
+> **为什么要做内存对齐**：CPU 通常按字长或总线宽度对齐读取内存，未对齐访问可能被拆成多次访存并拼接，部分硬件架构甚至直接触发异常；原子操作与 SIMD 指令也常依赖严格对齐。按“大成员在前、小成员集中”的顺序声明字段，既能维持自然对齐性能，又能显著减少 Padding 浪费。
+
+[^1]: 结构体成员对齐的精确字节数取决于目标平台 ABI（如 x86-64 LP64 与 Windows LLP64 下 `long` 宽度不同），实际工程中若协议结构依赖固定字节偏移，应使用 `static_assert(sizeof(...))` 与 `offsetof(...)` 在编译期锁定。

@@ -1,7 +1,7 @@
 ---
 title: "Markdown 语法与博客功能展示大全"
 date: 2026-11-13
-lastmod: 2026-11-29
+lastmod: 2026-12-10
 description: "本文涵盖 Markdown 标准排版语法与 Blowfish 主题扩展组件，可作为日常撰写博文的查阅手册与模板字典。"
 summary: "包含标题、排版、列表、表格、代码块、KaTeX 公式、Mermaid 图表、GitHub Alerts 及 Blowfish 短代码等全功能展示。"
 tags: ["Markdown", "语法手册", "Hugo", "Blowfish"]
@@ -17,13 +17,13 @@ imagePosition: "76% 30%"
 
 {{< katex >}}
 
-欢迎阅读本篇**语法展示大全**！本页面收录了博客支持的全部 Markdown 标准排版以及 Blowfish 进阶组件，方便你在平时撰写博文时随时查阅、复制和参考。
+本页收录博客支持的 Markdown 标准排版语法与 Blowfish 扩展组件，日常写文章时可以直接查阅和复制模板。
 
 ---
 
 ## 1. 标题分级体系
 
-Markdown 支持 6 级标题，本博客会自动在右侧大纲（TOC）中索引 2 级到 4 级标题：
+Markdown 支持 6 级标题，本博客会自动在右侧大纲（TOC）中索引 2 级到 4 级标题（实际撰写文章时请从 `##` 开始，避免正文出现第二个 `<h1>` 与文章标题冲突）：
 
 # 一级标题 (H1)
 
@@ -77,9 +77,9 @@ Markdown 支持 6 级标题，本博客会自动在右侧大纲（TOC）中索�
 
 - [x] 安装 Hugo Extended 引擎
 - [x] 配置 Blowfish 模块化配置
-- [x] 开启优雅的右侧大纲目录（TOC）
+- [x] 开启右侧大纲目录（TOC）
 - [ ] 撰写你的第一篇原创学习笔记
-- [ ] 享受沉浸式写作的乐趣
+- [ ] 发布并检验页面排版效果
 
 ---
 
@@ -108,7 +108,7 @@ Markdown 表格支持冒号 `:` 定义内容对齐方式：
 
 > 第一层引用内容
 >
-> > > 第二层嵌套引用内容
+> > 第二层嵌套引用内容
 
 ### 5.3 原生折叠内容块 (Details / Summary)
 
@@ -132,19 +132,19 @@ dmesg | head -n 10
 Blowfish 主题原生深度集成 GitHub 风格 Admonition 提示框，支持标准展示与可折叠模式：
 
 > [!NOTE]
-> **提示 (Note)**：这是基础信息提示框，适合补充背景说明或注意事项。
+> 这是基础信息提示框，适合补充背景说明或注意事项（也可在 `[!NOTE]` 后直接写自定义标题）。
 
 > [!TIP]
-> **技巧 (Tip)**：按下键盘快捷键 `⌘K`（Windows / Linux 为 `Ctrl+K`）可以随时呼出全局即时搜索。
+> 按下键盘快捷键 <kbd>⌘</kbd> + <kbd>K</kbd>（Windows / Linux 为 <kbd>Ctrl</kbd> + <kbd>K</kbd>）或直接按 <kbd>/</kbd> 可以呼出全局搜索。
 
 > [!IMPORTANT]
-> **重要 (Important)**：日常写作中，若图片只属于某一篇文章，推荐将图片直接存放在该文章的文件夹中。
+> 日常写作中，若图片只属于某一篇文章，推荐将图片直接存放在该文章的文件夹中。
 
 > [!WARNING]
-> **警告 (Warning)**：操作硬件寄存器或修改系统配置前，请务必核对地址映射并做好备份。
+> 操作硬件寄存器或修改系统配置前，请务必核对地址映射并做好备份。
 
 > [!CAUTION]
-> **危险 (Caution)**：执行 `rm -rf` 等破坏性命令时必须反复确认路径，避免误删重要数据。
+> 执行 `rm -rf` 等破坏性命令时必须反复确认路径，避免误删重要数据。
 
 ### 可折叠的提示框
 
@@ -205,8 +205,8 @@ free -h
 ### 7.4 配置文件 (TOML / JSON)
 
 ```toml
-# config/_default/params.toml 示例
-colorScheme = "ocean"
+# config/_default/params.toml 示例（本站实际默认值为 blowfish，亦可切换 ocean 等配色）
+colorScheme = "blowfish"
 defaultAppearance = "dark"
 enableSearch = true
 ```
@@ -219,7 +219,7 @@ enableSearch = true
 
 ### 8.1 行内公式
 
-欧拉恒等式 \(e^{i\pi} + 1 = 0\) 被誉为数学界最优雅的方程。
+欧拉恒等式 \(e^{i\pi} + 1 = 0\) 串联起了五个最重要的数学常数。
 
 二次方程求根公式为 \(x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}\)。
 
@@ -254,12 +254,12 @@ $$
 
 ### 9.1 流程图 (Flowchart)
 {{< mermaid >}}
-graph TD
-A["本地写文章 (Markdown)"] --> B["hugo server -D 本地实时预览"]
-B -->|检查排版满意| C["git commit -m '新文章'"]
-C --> D["git push 推送到 GitHub"]
-D --> E["Cloudflare Pages 自动构建"]
-E --> F["全球 CDN 访问 blog.woruo03.com"]
+flowchart TD
+    A["本地写文章 (Markdown)"] --> B["hugo server -D 本地实时预览"]
+    B -->|检查排版满意| C["git commit -m '新文章'"]
+    C --> D["git push 推送到 GitHub"]
+    D --> E["Cloudflare Pages 自动构建"]
+    E --> F["全球 CDN 访问 blog.woruo03.com"]
 
     classDef hw stroke:#f59e0b,stroke-width:2px
     classDef idx stroke:#2563eb,stroke-width:2px
@@ -272,15 +272,15 @@ E --> F["全球 CDN 访问 blog.woruo03.com"]
 ### 9.2 时序图 (Sequence Diagram)
 {{< mermaid >}}
 sequenceDiagram
-autonumber
-actor User as 读者
-participant Browser as 浏览器
-participant CF as Cloudflare Pages
-participant Giscus as Giscus 评论服务
+    autonumber
+    actor User as 读者
+    participant Browser as 浏览器
+    participant CF as Cloudflare Pages
+    participant Giscus as Giscus 评论服务
 
     User->>Browser: 打开博文页面
     Browser->>CF: 请求静态资源 (HTML/CSS/JS)
-    CF-->>Browser: 返回极速缓存页面
+    CF-->>Browser: 返回边缘缓存页面
     Browser->>Giscus: 异步加载 GitHub Discussions
     Giscus-->>Browser: 渲染评论列表与表情反应
 {{< /mermaid >}}
@@ -288,17 +288,39 @@ participant Giscus as Giscus 评论服务
 ### 9.3 状态机图 (State Diagram)
 {{< mermaid >}}
 stateDiagram-v2
-[*] --> Draft : 撰写初稿 (draft: true)
-Draft --> Review : 本地预览排版
-Review --> Published : 去掉 draft 标签并发布
-Published --> [*]
+    [*] --> Draft : 撰写初稿 (draft: true)
+    Draft --> Review : 本地预览排版
+    Review --> Published : 去掉 draft 标签并发布
+    Published --> [*]
 {{< /mermaid >}}
+
+### 9.4 响应式亮 / 暗色内联 SVG 模板
+
+需要精确对齐内存布局、字段偏移或多栏对照矩阵时，优先使用内联 `<svg>` 而不是强塞横向 Mermaid。核心约束是 `<figure>` 到 `</figure>` 之间**不留任何空行**、使用 Blowfish 主题变量 + `html.dark` 适配双模式，且同页每张图用独立根类前缀（如 `.dg1`）：
+
+```html
+<figure class="not-prose my-6">
+<svg class="w-full h-auto" viewBox="0 0 820 200" role="img" aria-label="图表语义描述" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .dg1 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
+    .dg1 .t-lbl  { font-size: 13.5px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
+    .dg1 .c-blue { fill: rgba(59, 130, 246, 0.14); stroke: #2563eb; stroke-width: 1.5; }
+    html.dark .dg1 .t-lbl  { fill: rgb(var(--color-neutral-100)); }
+    html.dark .dg1 .c-blue { fill: rgba(59, 130, 246, 0.22); stroke: #60a5fa; }
+  </style>
+  <g class="dg1">
+    <rect x="24" y="40" width="220" height="60" rx="8" class="c-blue"/>
+    <text x="134" y="75" text-anchor="middle" class="t-lbl">示例节点（双主题自适应）</text>
+  </g>
+</svg>
+</figure>
+```
 
 ---
 
 ## 10. Blowfish 主题扩展组件 (Shortcodes)
 
-Blowfish 提供了一系列优雅的前端组件，丰富你的文章表达：
+Blowfish 提供了多套实用的前端扩展组件，适合按内容结构选用：
 
 ### 10.1 徽章组件 (Badge)
 
@@ -360,27 +382,18 @@ sudo pacman -S hugo
 {{< /step >}}
 {{< /steps >}}
 
-### 10.6 折叠问答与可折叠提示框 (Accordion & Collapsible Admonition)
+### 10.6 折叠问答组件 (Accordion)
 
-长段排障 FAQ 可使用原生互斥折叠组件 `accordion`：
+长段排障 FAQ 可使用互斥折叠组件 `accordion`（单块长日志或速查表则可直接用第 6 节的纯 Markdown `> [!TIP]-` 可折叠提示框，零 JS 开销）：
 
 {{< accordion mode="collapse" separated="true" >}}
-{{< accordionItem title="什么时候使用可折叠区域？" open="true" >}}
-适合收纳冗长的 `dmesg` 内核日志、完整配置文件或常见问题解答，保持正文主线紧凑。
+{{< accordionItem title="什么时候用 accordion，什么时候用可折叠提示框？" open="true" >}}
+多条并列的常见问题答疑适合用 `accordion` 互斥展开；单段超长的 `dmesg` 日志、完整配置文件或参考表用第 6 节的 `> [!TIP]-` / `> [!NOTE]-` 更轻量。
 {{< /accordionItem >}}
-{{< accordionItem title="能否使用纯 Markdown 语法实现折叠提示框？" >}}
-可以！在 GitHub Alert 语法后追加 `-`（默认折叠）或 `+`（默认展开）即可，例如 `> [!TIP]- 标题`。
+{{< accordionItem title="在 accordionItem / tab / step 短代码内部可以写脚注吗？" >}}
+不可以。Blowfish 短代码通过独立 `markdownify` 渲染，里面的 `[^1]` 无法解析页面级脚注；脚注引用请一律放在顶层正文段落、表格或原生 GitHub Alerts 中。
 {{< /accordionItem >}}
 {{< /accordion >}}
-
-也可以直接使用纯 Markdown 的可折叠提示框语法（基于原生 `<details>`，零 JS 开销）：
-
-> [!TIP]- 点击展开完整调试日志示例
->
-> ```text
-> [    2.418902] usb 1-3: new high-speed USB device number 4 using xhci_hcd
-> [    2.561034] aic_load_fw: firmware loaded successfully
-> ```
 
 ### 10.7 站内文章引用卡片与防爬虫邮箱 (Article & Email)
 

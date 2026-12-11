@@ -1,7 +1,7 @@
 ---
 title: "strace 命令指南"
 date: 2026-12-02
-lastmod: 2026-12-02
+lastmod: 2026-12-10
 description: "Linux 系统调用追踪工具 strace 的常用场景与命令速查，涵盖网络系统调用过滤、FD 套接字地址还原、阻塞定位、耗时统计以及 ptrace 性能开销注意事项。"
 summary: "strace 命令指南：梳理 ptrace 双次拦截原理、-e trace=network 与 -yy 常用参数组合、Socket 调用链实测输出以及生产环境使用边界。"
 tags: ["Linux", "命令行", "系统调用", "Socket", "问题排查"]
@@ -15,6 +15,8 @@ showZenMode: true
 ---
 
 `strace` 用来跟踪进程向 Linux 内核发起的每一次系统调用（syscall）以及收到的信号，并把参数、返回值、`errno` 和单次耗时实时打印出来。排查程序启动报错、进程假死卡在哪个 I/O 上，或者验证代码底层实际触发了哪些 Socket 系统调用时，不需要重新编译代码就能直接看清边界行为。
+
+{{< badge >}}ptrace{{< /badge >}} {{< badge >}}strace 5.2+{{< /badge >}}
 
 ---
 
@@ -114,16 +116,41 @@ showZenMode: true
 
 ## 二、 最常用的命令速查
 
+`strace` 排查时常把 4～5 个参数叠在一起写，先熟悉每个单选项负责补充哪一列信息，读跟踪日志会清晰很多。
+
+### 1. 常用单个选项
+
+| 选项                         | 作用说明                                           | 单选项最简示例                             |
+| :--------------------------- | :------------------------------------------------- | :----------------------------------------- |
+| `-f` / `--follow-forks`      | 同时跟踪 `fork` / `clone` 产生的子进程与所有线程   | `strace -f ./server`                       |
+| `-p <pid>` / `--attach=<pid>` | 附加到已在运行的进程（不重启目标程序）             | `sudo strace -p 14820`                     |
+| `-e trace=<集合>`            | 按调用名或 `%` 分类过滤（如 `%network`、`%file`、`openat`[^1]） | `strace -e trace=%file ./app`              |
+| `-e status=<状态>`           | 只显示特定结果（如 `failed` 仅看返回错误的调用，需 strace 5.2+） | `strace -e status=failed ./server`         |
+| `-c`                         | 静默逐行输出，退出时汇总各系统调用次数与耗时占比   | `strace -c ./app`                          |
+| `-y` / `-yy`                 | 把 FD 号还原成文件路径（`-y`）或套接字 IP:端口（`-yy`） | `strace -yy ./server`                      |
+| `-T`                         | 在每行末尾打印该次系统调用的耗时（尖括号秒数）     | `strace -T ./server`                       |
+| `-t` / `-tt`                 | 打印每条调用的时间戳（`-tt` 精确到微秒）           | `strace -tt ./server`                      |
+| `-s <字节>` / `--string-limit` | 调整打印字符串参数的最大长度（默认仅 32 字节）   | `strace -s 256 ./server`                   |
+| `-o <文件>` / `--output`     | 将跟踪日志写入文件，避免与程序自身的终端输出混杂   | `strace -o trace.log ./server`             |
+
+### 2. 高频组合速查
+
 | 常用命令                                                      | 作用                                              | 典型场景                               |
 | :------------------------------------------------------------ | :------------------------------------------------ | :------------------------------------- |
-| `strace -e trace=network ./server`                            | 只跟踪网络相关的系统调用                          | 观察 `socket` 到 `accept` 的完整调用链 |
-| `strace -f -yy -T -tt -e trace=network ./server`              | 跟踪子进程/线程（`-f`）、还原套接字地址（`-yy`）、打印耗时与微秒时间戳 | 排查多线程网络服务的完整交互过程       |
+| `strace -f -yy -T -tt -e trace=%network ./server`              | 跟踪子进程/线程（`-f`）、还原套接字地址（`-yy`）、打印耗时与微秒时间戳 | 排查多线程网络服务的完整交互过程       |
 | `sudo strace -p <pid> -f`                                     | 附加到已经在运行的进程及其全部线程                | 定位运行中进程卡死或偶发报错           |
-| `strace -c ./app`（或 `sudo strace -c -f -p <pid>`）          | 不逐行刷屏，退出时输出系统调用次数与耗时统计表    | 定位高频冗余 syscall 与性能热点        |
-| `strace -e status=failed ./server`                            | 只显示返回错误的系统调用                          | 过滤海量正常日志，直奔报错现场         |
-| `strace -s 256 -e trace=read,write,recvfrom,sendto -p <pid>`  | 把字符串截断上限从默认 32 字节放大到 256 字节     | 查看实际收发的数据片段                 |
-| `strace -o trace.log -f -e trace=network ./server`            | 将跟踪日志输出到文件，避免干扰程序自身的终端输出  | 留存现场或配合 `grep` 分析             |
-| `strace -e trace=file ./app`                                  | 只看文件打开、状态查询与路径相关调用              | 排查找不到配置文件、动态库或权限错误   |
+| `sudo strace -c -f -p <pid>`                                  | 对运行中进程短时采样，退出时输出 syscall 耗时统计 | 定位高频冗余 syscall 与性能热点        |
+| `strace -s 256 -e trace=read,write,recvfrom,sendto -p <pid>`  | 放大字符串截断上限并聚焦读写调用                  | 查看实际收发的数据片段                 |
+| `strace -o trace.log -f -e trace=%network ./server`            | 将多线程网络跟踪日志落盘留证                      | 避免刷屏，便于后续用 `grep` 筛选       |
+
+> [!TIP]- 常用 `-e trace=%分类` 速查（新版推荐带 `%` 前缀，旧写法仍兼容）
+> | 分类名 | 涵盖范围 | 常见遗漏提醒 |
+> | :-- | :-- | :-- |
+> | `%network` | `socket`、`bind`、`listen`、`accept4`、`connect`、`sendto`/`recvfrom`、`setsockopt` 等 | **不包含 `read()`/`write()` 与 `close()`**；若程序用 `read`/`write` 收发 Socket，需补写 `%network,read,write,close` |
+> | `%file` | 接受文件路径参数的调用（`openat`、`statx`、`unlink`、`access` 等） | 排查配置文件或动态库路径找不到最顺手 |
+> | `%desc` | 操作文件描述符的调用（`read`、`write`、`close`、`fcntl`、`epoll_wait`、`poll` 等） | 结合 `%network` 可一次看全连接建立与 I/O 事件循环 |
+> | `%process` | 进程生命周期管理（`clone`、`fork`、`execve`、`wait4`、`exit_group`） | 排查子进程启动失败或僵尸进程回收 |
+> | `%ipc` / `%signal` / `%memory` | System V IPC、信号管理与 `mmap`/`brk`/`mprotect` | 按故障类型精准收窄日志噪音 |
 
 ---
 
@@ -134,7 +161,7 @@ showZenMode: true
 加上 `-yy` 后，`strace` 会把数字文件描述符直接展开成 `3<TCP:[127.0.0.1:8080]>` 或 `4<TCP:[127.0.0.1:8080->127.0.0.1:54322]>`，排查多连接时更直观：
 
 ```bash
-strace -f -yy -T -s 128 -e trace=network,close ./tcp_server
+strace -f -yy -T -s 128 -e trace=%network,close ./tcp_server
 ```
 
 典型输出片段：
@@ -143,7 +170,7 @@ strace -f -yy -T -s 128 -e trace=network,close ./tcp_server
 socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3<TCP:[189412]> <0.000018>
 setsockopt(3<TCP:[189412]>, SOL_SOCKET, SO_REUSEADDR, [1], 4) = 0 <0.000009>
 bind(3<TCP:[189412]>, {sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr("0.0.0.0")}, 16) = 0 <0.000021>
-listen(3<TCP:[189412]>, 128) = 0 <0.000015>
+listen(3<TCP:[0.0.0.0:8080]>, 128) = 0 <0.000015>
 accept4(3<TCP:[0.0.0.0:8080]>, {sa_family=AF_INET, sin_port=htons(54322), sin_addr=inet_addr("127.0.0.1")}, [16], SOCK_CLOEXEC) = 4<TCP:[127.0.0.1:8080->127.0.0.1:54322]> <1.842103>
 recvfrom(4<TCP:[127.0.0.1:8080->127.0.0.1:54322]>, "ping\n", 4096, 0, NULL, NULL) = 5 <0.000012>
 sendto(4<TCP:[127.0.0.1:8080->127.0.0.1:54322]>, "ping\n", 5, MSG_NOSIGNAL, NULL, 0) = 5 <0.000019>
@@ -181,13 +208,25 @@ sudo strace -c -f -p 14820
 > **切勿在生产高并发服务上长时间挂着 `strace -f`。**
 > `ptrace` 每次拦截都要触发两次上下文切换并把目标线程停住，会明显拖慢高并发进程的吞吐与延迟。线上排查只适合短时采样或只跟踪单类低频调用；需要低开销观测高频生产流量时，应改用 `perf trace` 或 eBPF / `bpftrace`。
 
-1. **跟踪多线程或多进程程序忘记加 `-f`**：默认 `strace` 只盯主线程；服务端把连接交给工作线程或子进程处理时，漏掉 `-f` 会导致你只看到主线程死等在 `accept` 或 `futex` 上，漏掉真正干活的线程。
-2. **`strace -p <pid>` 报 `Operation not permitted`**：多数现代发行版把 `/proc/sys/kernel/yama/ptrace_scope` 设为 `1`，禁止同用户非父子关系的进程相互 `ptrace`。排查时直接加 `sudo` 即可；在 Docker 容器内运行则需额外授予 `--cap-add=SYS_PTRACE`。
-3. **代码里写的是 `recv()` / `send()` / `accept()`，日志里却显示 `recvfrom` / `sendto` / `accept4`**：这是正常现象。在 x86-64 Linux 上，内核并没有独立的 `recv`、`send` 系统调用，glibc 的封装函数最终会转发到 `recvfrom`、`sendto`（最后两个地址参数填 `NULL`/`0`）以及 `accept4`。
-4. **看到大量 `ERESTARTSYS` 不必当成错误**：信号中断阻塞中的系统调用时，`strace` 可能打印 `? ERESTARTSYS (To be restarted if SA_RESTART is set)`；这是内核内部重启信号处理机制，设置了 `SA_RESTART` 时会自动重新执行，否则才会向用户态返回 `EINTR`。
+{{< accordion mode="collapse" separated="true" >}}
+{{< accordionItem title="1. 跟踪多线程或多进程程序忘记加 -f" open="true" >}}
+默认 `strace` 只盯主线程；服务端把连接交给工作线程或子进程处理时，漏掉 `-f` 会导致你只看到主线程死等在 `accept` 或 `futex` 上，漏掉真正干活的线程。
+{{< /accordionItem >}}
+{{< accordionItem title="2. strace -p <pid> 报 Operation not permitted" >}}
+多数现代发行版把 `/proc/sys/kernel/yama/ptrace_scope` 设为 `1`，禁止同用户非父子关系的进程相互 `ptrace`。排查时直接加 `sudo` 即可；在 Docker 容器内运行则需额外授予 `--cap-add=SYS_PTRACE`。
+{{< /accordionItem >}}
+{{< accordionItem title="3. 代码里写的是 recv() / send() / accept()，日志里却显示 recvfrom / sendto / accept4" >}}
+这是正常现象。在 x86-64 Linux 上，内核并没有独立的 `recv`、`send` 系统调用，glibc 的封装函数最终会转发到 `recvfrom`、`sendto`（最后两个地址参数填 `NULL`/`0`）以及 `accept4`。同样地，如果程序走 `read()`/`write()` 读写套接字，只写 `-e trace=%network` 会看不到数据收发，需补上 `read,write`。
+{{< /accordionItem >}}
+{{< accordionItem title="4. 看到大量 ERESTARTSYS 不必当成错误" >}}
+信号中断阻塞中的系统调用时，`strace` 可能打印 `? ERESTARTSYS (To be restarted if SA_RESTART is set)`；这是内核内部重启信号处理机制，设置了 `SA_RESTART` 时会自动重新执行，否则才会向用户态返回 `EINTR`。
+{{< /accordionItem >}}
+{{< /accordion >}}
 
 每个网络系统调用的参数含义、内核队列行为以及常见 `errno` 处理方式，见 [Linux Socket 套接字专题](/posts/linux-socket/)；查看端口监听与内核队列积压可配合阅读 [ss 命令指南](/posts/linux-cmd-ss/)。
 
 需要下钻到链路层核对真实数据包时，配套查看：
 
 {{< article link="/posts/linux-cmd-tcpdump/" showSummary=true >}}
+
+[^1]: `strace` 4.24 起推荐用带 `%` 前缀的系统调用分类名（如 `%network`、`%file`、`%desc`）以区分同名系统调用；`-e status=failed` 引入于 `strace` 5.2（5.5+ 亦提供简写 `-Z`）。

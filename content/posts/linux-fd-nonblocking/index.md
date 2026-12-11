@@ -1,9 +1,9 @@
 ---
 title: "Linux 文件描述符与非阻塞 I/O 专题"
 date: 2026-12-07
-lastmod: 2026-12-07
-description: "系统梳理 Linux 文件描述符（fd）两层标志归属与非阻塞 I/O 机制，涵盖 *_NONBLOCK|*_CLOEXEC 原子创建、fcntl 安全修改、MSG_DONTWAIT 单次非阻塞、EAGAIN/EINPROGRESS 与非阻塞 connect 三步曲、普通磁盘文件特例及 epoll ET 衔接，附可编译运行的 POSIX C11 示例与 /proc/pid/fdinfo 排查速查。"
-summary: "Linux 笔记专栏第三篇：讲清 FD 私有标志与 struct file 共享状态标志的边界、开启非阻塞 I/O 的三种方式、非阻塞 connect 与 EAGAIN 排空逻辑，以及为何非阻塞是 epoll ET 的前提，附可运行 C11 示例。"
+lastmod: 2026-12-10
+description: "整理 Linux 文件描述符（fd）两层标志归属与非阻塞 I/O 机制，涵盖 *_NONBLOCK|*_CLOEXEC 原子创建、fcntl 安全修改、MSG_DONTWAIT 单次非阻塞、EAGAIN/EINPROGRESS 与非阻塞 connect 三步曲、普通磁盘文件特例及 epoll ET 衔接，附可编译运行的 POSIX C11 示例与 /proc/pid/fdinfo 排查速查。"
+summary: "Linux 笔记专栏第三篇：梳理 FD 私有标志与 struct file 共享状态标志的边界、开启非阻塞 I/O 的三种方式、非阻塞 connect 与 EAGAIN 排空逻辑，以及为何非阻塞是 epoll ET 的前提，附可运行 C11 示例。"
 tags: ["Linux", "文件描述符", "非阻塞 I/O", "系统调用", "网络编程"]
 categories: ["学习笔记"]
 series: ["linux-notes"]
@@ -14,7 +14,9 @@ showTableOfContents: true
 showZenMode: true
 ---
 
-本文是「Linux 笔记」专栏的第三篇，梳理 Linux 下文件描述符（File Descriptor，`fd`）的标志分层与非阻塞 I/O（`O_NONBLOCK`）：先讲清 `FD_CLOEXEC` 和 `O_NONBLOCK` 在内核里分别存在哪一层，再对比设置非阻塞的三种方式，拆解各类系统调用在非阻塞模式下的真实行为（包括 `EAGAIN`、非阻塞 `connect()` 与普通磁盘文件特例），最后说明它与 `epoll` 的衔接，文末附可直接编译运行的 POSIX C11 示例与排查速查。
+本文是「Linux 笔记」专栏的第三篇，整理 Linux 下文件描述符（File Descriptor，`fd`）的标志分层与非阻塞 I/O（`O_NONBLOCK`）：先说明 `FD_CLOEXEC` 和 `O_NONBLOCK` 在内核里分别存在哪一层，再对比设置非阻塞的三种方式，拆解各类系统调用在非阻塞模式下的真实行为（包括 `EAGAIN`、非阻塞 `connect()` 与普通磁盘文件特例），最后说明它与 `epoll` 的衔接，文末附可直接编译运行的 POSIX C11 示例与排查速查。
+
+{{< badge >}}POSIX.1-2008 / 2024{{< /badge >}} {{< badge >}}Linux 2.6.28+{{< /badge >}}
 
 ---
 
@@ -131,7 +133,7 @@ showZenMode: true
 | 系统调用 | 非阻塞 + CLOEXEC 标志组合 | 说明与注意事项 |
 | :-- | :-- | :-- |
 | `socket()` | `SOCK_STREAM \| SOCK_NONBLOCK \| SOCK_CLOEXEC` | 同样适用于 `SOCK_DGRAM`、`SOCK_SEQPACKET` 与 `AF_UNIX` |
-| `accept4()` | `SOCK_NONBLOCK \| SOCK_CLOEXEC` | 需 `#define _GNU_SOURCE`；**Linux 下 `accept()` 不继承 `listen_fd` 的 `O_NONBLOCK`** |
+| `accept4()` | `SOCK_NONBLOCK \| SOCK_CLOEXEC` | 需 `#define _GNU_SOURCE`；**Linux 下 `accept()` 不继承 `listen_fd` 的 `O_NONBLOCK`**[^2] |
 | `eventfd()` | `EFD_NONBLOCK \| EFD_CLOEXEC` | 配合共享内存唤醒 `epoll` 的标准写法 |
 | `timerfd_create()` | `TFD_NONBLOCK \| TFD_CLOEXEC` | 将定时超时事件接入 `epoll` |
 | `signalfd()` | `SFD_NONBLOCK \| SFD_CLOEXEC` | 将屏蔽后的异步信号转为同步可读 `fd` |
@@ -141,7 +143,7 @@ showZenMode: true
 这样写有两个实际收益：
 
 1. **省去额外系统调用**：创建时一步到位只需要 1 次系统调用；如果创建后再用 `fcntl` 补设 `O_NONBLOCK` 和 `FD_CLOEXEC`，总共要多出 3～4 次 `fcntl` 往返。
-2. **消除多线程 `fork + exec` 竞态窗口**：如果线程 A 刚调完 `socket()` 还没来得及调 `fcntl(fd, F_SETFD, FD_CLOEXEC)`，线程 B 恰好执行了 `fork() + execve()`，这个本该关闭的 `fd` 就会意外泄漏给子进程。传 `*_CLOEXEC` 由内核原子设置，彻底封死这个窗口。
+2. **消除多线程 `fork + exec` 竞态窗口**：如果线程 A 刚调完 `socket()` 还没来得及调 `fcntl(fd, F_SETFD, FD_CLOEXEC)`，线程 B 恰好执行了 `fork() + execve()`，这个本该关闭的 `fd` 就会意外泄漏给子进程。传 `*_CLOEXEC` 由内核原子设置，消除这个竞态窗口。
 
 ### 2. 通用：对已存在的 FD 用 `fcntl` 修改（POSIX 通用写法）
 
@@ -203,7 +205,7 @@ inline bool set_nonblocking(int fd) noexcept {
 
 ### 3. 单次调用级非阻塞：`MSG_DONTWAIT`
 
-对于套接字，如果你只想让**这一次** `recv()` / `send()` / `recvfrom()` / `sendto()` 不阻塞，又不想修改底层共享 `struct file` 的 `O_NONBLOCK` 标志，可以直接在 `flags` 参数里传入 **`MSG_DONTWAIT`**（非 POSIX 标准，属 Linux 与 BSD 常见扩展）：
+对于套接字，如果你只想让**这一次** `recv()` / `send()` / `recvfrom()` / `sendto()` 不阻塞，又不想修改底层共享 `struct file` 的 `O_NONBLOCK` 标志，可以直接在 `flags` 参数里传入 **`MSG_DONTWAIT`**（在 POSIX.1-2008 中属 Linux 与 BSD 常见扩展，已于 POSIX.1-2024 纳入标准[^1]）：
 
 ```c
 #include <sys/socket.h>
@@ -323,11 +325,11 @@ flowchart TB
   <g class="nb2">
     <text x="410" y="25" text-anchor="middle" class="t-title">非阻塞 TCP connect() 标准三步流转（EINPROGRESS → poll/epoll → SO_ERROR）</text>
     <rect x="16" y="48" width="234" height="72" rx="8" class="c-blue"/>
-    <text x="133" y="74" text-anchor="middle" class="t-lbl">1. 创建非阻塞 Socket</text>
+    <text x="133" y="74" text-anchor="middle" class="t-lbl">前提：创建非阻塞 Socket</text>
     <text x="133" y="96" text-anchor="middle" class="t-code">SOCK_NONBLOCK | SOCK_CLOEXEC</text>
     <line x1="250" y1="84" x2="274" y2="84" class="line-b" marker-end="url(#nb2-arr-b)"/>
     <rect x="278" y="48" width="208" height="72" rx="8" class="c-blue"/>
-    <text x="382" y="74" text-anchor="middle" class="t-lbl">2. 调用 connect()</text>
+    <text x="382" y="74" text-anchor="middle" class="t-lbl">1. 调用 connect()</text>
     <text x="382" y="96" text-anchor="middle" class="t-sub">不卡线程，立刻返回结果</text>
     <line x1="486" y1="84" x2="588" y2="84" class="line-g" marker-end="url(#nb2-arr-g)"/>
     <text x="537" y="74" text-anchor="middle" class="t-g">返回 0</text>
@@ -338,12 +340,12 @@ flowchart TB
     <path d="M430,120 L430,156 L140,156 L140,182" class="line-a" marker-end="url(#nb2-arr-a)"/>
     <text x="278" y="147" text-anchor="middle" class="t-a">-1 且 errno == EINPROGRESS（后台三次握手）</text>
     <rect x="20" y="186" width="240" height="86" rx="8" class="c-amber"/>
-    <text x="140" y="210" text-anchor="middle" class="t-lbl">3. poll / epoll 等待可写</text>
+    <text x="140" y="210" text-anchor="middle" class="t-lbl">2. poll / epoll 等待可写</text>
     <text x="140" y="232" text-anchor="middle" class="t-code">POLLOUT / EPOLLOUT + 超时</text>
     <text x="140" y="254" text-anchor="middle" class="t-sub">可写仅代表握手结束，不等于成功</text>
     <line x1="260" y1="229" x2="310" y2="229" class="line-v" marker-end="url(#nb2-arr-v)"/>
     <rect x="314" y="186" width="218" height="86" rx="8" class="c-violet"/>
-    <text x="423" y="210" text-anchor="middle" class="t-lbl">4. 核验 SO_ERROR</text>
+    <text x="423" y="210" text-anchor="middle" class="t-lbl">3. 核验 SO_ERROR</text>
     <text x="423" y="232" text-anchor="middle" class="t-code">getsockopt(..., SO_ERROR)</text>
     <text x="423" y="254" text-anchor="middle" class="t-sub">取出真实的异步建连状态码</text>
     <line x1="532" y1="208" x2="604" y2="208" class="line-g" marker-end="url(#nb2-arr-g)"/>
@@ -372,7 +374,7 @@ flowchart TB
 
 ## 四、 为什么非阻塞 FD 是 `epoll`（尤其 ET 模式）的必备前提
 
-在事件驱动网络服务（Reactor 模型）里，把监听套接字和所有连接套接字设为非阻塞不是“可选优化”，而是防止事件循环卡死的刚性前提：
+在事件驱动网络服务（Reactor 模型）里，把监听套接字和所有连接套接字设为非阻塞不是“可选优化”，而是防止事件循环卡死的必要前提：
 
 1. **ET（Edge-Triggered，边缘触发）模式必须配非阻塞 + 循环排空**：ET 只在缓冲区状态从“无到有”变化时通知一次。假设内核收到了 8 KB 数据，而你只 `read()` 了 4 KB 就回去等 `epoll_wait()`，剩下的 4 KB 在下次新数据到来前都不会再触发通知。因此 ET 模式下必须在循环里连续 `read()` / `accept4()`，**直到返回 `-1` 且 `errno == EAGAIN`**。一旦 `fd` 是阻塞的，排空之后的最后一次探底 `read()` 就会直接把整个事件循环线程永久挂死。
 2. **LT（Level-Triggered，水平触发）模式下也强烈建议配非阻塞**：比如多个进程监听同一个 `listen_fd` 时，事件同时唤醒多个进程，后抢到锁的进程调阻塞 `accept()` 会卡住；或者单个连接大块 `write()` 遇到发送缓冲区满时，阻塞写会拖慢同线程里其他上万个活跃连接。
@@ -474,7 +476,7 @@ static int demo_socketpair_drain(void) {
         return -1;
     }
 
-    // 模拟 epoll ET 风格：循环读到 EAGAIN 才停止
+    // 模拟 epoll ET 风格：循环读到 EAGAIN 才停止（同时区分对端 EOF 与 EINTR）
     size_t total = 0;
     for (;;) {
         n = recv(sv[0], buf, sizeof(buf) - 1, 0);
@@ -482,7 +484,12 @@ static int demo_socketpair_drain(void) {
             buf[n] = '\0';
             total += (size_t)n;
             printf("[recv] chunk (%zd B): \"%s\"\n", n, buf);
-        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (n == 0) {
+            printf("[recv] peer closed (EOF) after %zu bytes\n", total);
+            break;
+        } else if (errno == EINTR) {
+            continue;
+        } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
             printf("[recv] drained %zu bytes, hit EAGAIN and stop\n", total);
             break;
         } else {
@@ -629,8 +636,7 @@ gcc -std=c11 -Wall -Wextra -O2 nonblock_demo.c -o nonblock_demo
 ./nonblock_demo
 ```
 
-> [!TIP]
-> **给 C++ 项目的实践建议：**
+> [!TIP]- 给 C++ 项目的实践建议
 > 在 C++ 项目中操作原生 `fd` 时，推荐配合一个轻量 `UniqueFd` RAII 类（禁拷贝、支持移动、析构自动 `::close()`），并在创建系统调用里直接使用 `::socket(..., SOCK_NONBLOCK | SOCK_CLOEXEC)` / `::accept4(...)` 原子开启标志；若必须封装 `set_nonblocking(int fd)`，记得始终先 `::fcntl(fd, F_GETFL, 0)` 再按位或 `O_NONBLOCK`。
 
 ---
@@ -643,7 +649,7 @@ gcc -std=c11 -Wall -Wextra -O2 nonblock_demo.c -o nonblock_demo
 | :-- | :-- | :-- |
 | **查看某进程指定 fd 的非阻塞与 CLOEXEC 状态** | `cat /proc/<pid>/fdinfo/<fd>` | 看 `flags:` 八进制值（x86-64 / ARM64 Linux 下 `04000` 位为 `O_NONBLOCK`，`02000000` 位为 `O_CLOEXEC`，`02000` 位为 `O_APPEND`） |
 | **批量列出进程打开的所有 fd** | `ls -l /proc/<pid>/fd` | 核对每个编号指向的 socket inode、pipe 或文件路径 |
-| **确认代码是否真的传入了非阻塞标志** | `strace -f -e trace=desc,network ./app` | 直接看 `socket`、`accept4`、`openat`、`fcntl(F_SETFL)` 的真实参数与 `EAGAIN`/`EINPROGRESS` 返回 |
+| **确认代码是否真的传入了非阻塞标志** | `strace -f -e trace=%desc,%network ./app` | 直接看 `socket`、`accept4`、`openat`、`fcntl(F_SETFL)` 的真实参数与 `EAGAIN`/`EINPROGRESS` 返回 |
 
 关于 `strace` 过滤技巧与进程最大打开文件数（`RLIMIT_NOFILE`）的排查方法，可配套查阅 Linux 命令专栏：
 
@@ -658,7 +664,7 @@ gcc -std=c11 -Wall -Wextra -O2 nonblock_demo.c -o nonblock_demo
 `F_SETFL` 不会做增量合并，而是把可修改的文件状态标志整体替换成你传入的新值。漏掉 `F_GETFL` 会直接把日志文件原有的 `O_APPEND` 或 `O_DIRECT` 清零，导致并发追加日志互相覆盖。务必严格写成 `flags = fcntl(fd, F_GETFL, 0); fcntl(fd, F_SETFL, flags | O_NONBLOCK);`。
 {{< /accordionItem >}}
 {{< accordionItem title="2. 把 STDIN_FILENO 设成非阻塞后退出，导致父 shell 异常退出" >}}
-`O_NONBLOCK` 存在共享的内核 `struct file` 上。命令行工具启动时，`fd=0` 通常与父 shell 指向同一份终端 `struct file`。若程序里将其改为 `O_NONBLOCK` 却未在退出前还原（或崩溃没来得及还原），控制权交回父 shell 后，shell 的阻塞读可能直接收到 `EAGAIN` 并误判结束。交互式工具要谨慎修改标准输入标志，并在 `atexit` / 退出路径恢复原值。
+`O_NONBLOCK` 存在共享的内核 `struct file` 上。命令行工具启动时，`fd=0` 通常与父 shell 指向同一份终端 `struct file`。若程序里将其改为 `O_NONBLOCK` 却未在退出前还原，控制权交回父 shell 后，shell 的阻塞读可能直接收到 `EAGAIN` 并误判结束。更稳妥的做法是尽量不要改动 `STDIN_FILENO`（改用 `poll()`/`epoll_wait()` 监听可读）；若确需修改，必须在正常退出路径与 `SIGINT`/`SIGTERM` 信号处理流程中显式恢复原标志（仅靠 `atexit` 回调在收到终止信号或崩溃时不会执行）。
 {{< /accordionItem >}}
 {{< accordionItem title="3. Linux 下监听套接字设了 SOCK_NONBLOCK，却忘了给 accept 返回的新连接设非阻塞" >}}
 在 BSD / macOS 上，`accept()` 返回的已连接套接字会继承 `listen_fd` 的 `O_NONBLOCK` 标志，但 **Linux 明确不继承**（见 `man 2 accept`）。结果程序跑在 Linux 的 `epoll` ET 循环里，新连接在最后一次 `read()` 时直接卡死整个线程。在 Linux 上应统一改用 `accept4(lfd, addr, len, SOCK_NONBLOCK | SOCK_CLOEXEC)`。
@@ -670,3 +676,6 @@ Linux 对普通磁盘文件忽略 `O_NONBLOCK`，遇到页缓存未命中或刷�
 当对端端口未监听回复 `RST`，或路由不可达时，内核同样会唤醒该套接字的可写（及错误）事件。不调用 `getsockopt(fd, SOL_SOCKET, SO_ERROR, ...)` 校验就盲目认为建连成功，会把错误延迟到后续第一次 `send()` / `recv()` 才暴露，排查困难。
 {{< /accordionItem >}}
 {{< /accordion >}}
+
+[^1]: `MSG_DONTWAIT` 长期作为 Linux 与 BSD 扩展广泛存在，并已正式纳入 POSIX.1-2024（IEEE Std 1003.1-2024）。
+[^2]: 参见 Linux man-pages `accept(2)`：Linux 上 `accept()` 返回的新连接套接字不继承监听套接字的 `O_NONBLOCK` 等文件状态标志，这与部分 BSD 实现不同。

@@ -1,7 +1,7 @@
 ---
 title: "journalctl 命令指南"
 date: 2026-11-30
-lastmod: 2026-12-07
+lastmod: 2026-12-10
 description: "systemd 日志查询工具 journalctl 的常用场景与命令速查，涵盖按服务单元、启动批次、时间窗口、严重级别和内核来源检索日志，以及持久化配置与磁盘清理。"
 summary: "journalctl 命令指南：梳理 systemd-journald 集中采集架构、常用多维过滤参数、服务排障与跨重启回溯实战，以及内存/持久化存储的常见坑点。"
 tags: ["Linux", "命令行", "systemd", "问题排查"]
@@ -15,6 +15,8 @@ showZenMode: true
 ---
 
 `journalctl` 是 `systemd` 生态下的统一日志查询工具，用来检索 `systemd-journald` 收集并建立索引的结构化二进制日志。相比翻找零散的 `/var/log/*.log` 文本文件，它能直接按服务单元、启动批次、时间段、PID 和严重级别组合过滤。
+
+{{< badge >}}systemd-journald{{< /badge >}} {{< badge >}}结构化日志{{< /badge >}}
 
 ---
 
@@ -116,17 +118,49 @@ showZenMode: true
 
 ## 二、 最常用的命令速查
 
+`journalctl` 的单字母选项可以合并连写（例如 `-xeu nginx` 等价于 `-x -e -u nginx`）。先逐个熟悉核心选项的含义，再看组合写法。
+
+### 1. 常用单个选项
+
+| 选项                                  | 作用说明                                           | 单选项最简示例                                 |
+| :------------------------------------ | :------------------------------------------------- | :--------------------------------------------- |
+| `-u` / `--unit <服务名>`              | 只看指定 systemd 服务单元的日志                    | `journalctl -u nginx`                          |
+| `-f` / `--follow`                     | 实时滚动跟踪新写入的日志（类似 `tail -f`）         | `journalctl -f`                                |
+| `-n` / `--lines <N>`                  | 只显示最近的 `N` 条日志                            | `journalctl -n 50`                             |
+| `-e` / `--pager-end`                  | 打开分页器后直接跳到日志最末尾                     | `journalctl -e`                                |
+| `-x` / `--catalog`                    | 为匹配日志附带 systemd 目录库里的排障解释文本      | `journalctl -x`                                |
+| `-k` / `--dmesg`                      | 只看内核日志（时间戳比 `dmesg -T` 更稳）           | `journalctl -k`                                |
+| `-b` / `--boot [偏移/ID]`             | 指定启动批次（`0` 为本次，`-1` 为上次开机）        | `journalctl -b -1`                             |
+| `--list-boots`                        | 列出系统当前保留的全部历史启动批次与起止时间       | `journalctl --list-boots`                      |
+| `-p` / `--priority <级别>`            | 按严重级别过滤（`err` 表示 `err` 及更高级别）      | `journalctl -p err`                            |
+| `-S` / `--since` 与 `-U` / `--until`  | 按起始/截止时间窗过滤（支持相对时间与日期串）      | `journalctl --since "1 hour ago"`              |
+| `-r` / `--reverse`                    | 倒序输出，最新日志排在最前面                       | `journalctl -r`                                |
+| `-g` / `--grep <正则>`                | 直接按 PCRE 正则过滤消息正文（全小写默认忽略大小写，含大写则敏感[^1]） | `journalctl -g 'timeout'`                      |
+| `-o` / `--output <格式>`              | 控制输出格式（如 `short-iso`、`json`、`json-pretty`、`cat`） | `journalctl -o json -n 5`                      |
+| `--user`                              | 查询当前登录用户的用户级服务日志（user unit）      | `journalctl --user -u pipewire`                |
+| `--no-pager`                          | 关闭分页器直接输出完整文本，适合管道与脚本         | `journalctl --no-pager -n 20`                  |
+| `--disk-usage` / `--vacuum-size` / `--vacuum-time` | 查看日志总占用，或按体积/天数安全清理旧归档 | `journalctl --disk-usage`                      |
+
+### 2. 高频组合速查
+
 | 常用命令                                                      | 作用                                       | 典型场景                         |
 | :------------------------------------------------------------ | :----------------------------------------- | :------------------------------- |
 | `journalctl -xeu nginx`                                       | 跳到 `nginx` 日志末尾并附带错误说明        | 服务启动失败后第一时间查原因     |
-| `journalctl -u nginx -f`（可加 `-n 100`）                     | 先显示最近 100 行再实时滚动跟踪            | 调试运行中服务的实时请求或报错   |
-| `journalctl -k`（等价 `--dmesg`）                             | 只看当前启动的内核日志                     | 替代 `dmesg`，时间戳更准确       |
-| `journalctl --list-boots`                                     | 列出所有已持久化保存的历史启动批次         | 确认是否保留了上次开机日志       |
+| `journalctl -u nginx -n 100 -f`                               | 先显示最近 100 行再实时滚动跟踪            | 调试运行中服务的实时请求或报错   |
 | `journalctl -b -1 -p err`                                     | 查看**上一次启动**的错误及以上级别日志     | 机器异常重启 / 死机后的事后回溯  |
+| `journalctl -b -1 -k -n 100 --no-pager`                       | 拉取上次关机前最后 100 行内核日志          | 排查异常重启前的 OOM 或驱动崩溃  |
 | `journalctl --since "1 hour ago" --until "now"`               | 按时间范围筛选（支持 `"2026-11-30 14:00"`） | 精确定位故障发生前后几分钟的记录 |
 | `journalctl _PID=1234` / `_COMM=myapp`                        | 按结构化字段过滤特定进程                   | 查未配置独立 unit 的后台进程     |
-| `journalctl --disk-usage`                                     | 查看所有 journal 日志当前占用的磁盘总量    | 排查 `/var` 分区空间告警         |
 | `sudo journalctl --vacuum-size=500M`（或 `--vacuum-time=7d`） | 清理旧归档日志，直到总大小或保留时长达标   | 线上安全释放日志空间             |
+
+> [!TIP]- 结构化字段过滤与 `-o json` + `jq` 进阶用法
+> 除了选项参数，`journalctl` 可直接在末尾追加 `KEY=VALUE` 匹配任意结构化字段（多条不同字段取逻辑与，同一字段重复写取逻辑或）：
+> ```bash
+> # 仅看特定可执行文件且级别为 err 以上的日志，输出 JSON 交给 jq 抽取时间和消息
+> sudo journalctl _EXE=/usr/sbin/sshd -p err -n 10 -o json \
+>   | jq -r '[.__REALTIME_TIMESTAMP, .MESSAGE] | @tsv'
+> ```
+> 常见内置字段包括 `_PID`、`_UID`、`_COMM`（进程短名）、`_EXE`（可执行路径）、`_SYSTEMD_UNIT` 与 `SYSLOG_IDENTIFIER`。
 
 ---
 
@@ -145,6 +179,14 @@ journalctl -u myapp.service --since "30 min ago" -p warning --no-pager
 journalctl -u myapp.service -n 50 -f
 ```
 
+以实际查看某个服务日志为例，默认输出会带齐本地时间戳、主机名、进程名、PID 与消息正文：
+
+```text
+Dec 10 16:02:30 dev-host avahi-daemon[875]: avahi_key_new() failed.
+Dec 10 16:02:34 dev-host avahi-daemon[875]: avahi_normalize_name() failed.
+Dec 10 16:02:34 dev-host avahi-daemon[875]: avahi_key_new() failed.
+```
+
 ### 2. 机器异常重启后查上次关机前的内核报错
 
 ```bash
@@ -155,18 +197,40 @@ journalctl --list-boots
 journalctl -b -1 -k -n 100 --no-pager
 ```
 
+启用了持久化存储的机器上，`journalctl --list-boots` 会按偏移编号列出每次开机的 Boot ID 及起止时间（以下 Boot ID 已脱敏）：
+
+```text
+ -3 a1b2c3d4e5f640018000000000000001 Fri 2026-12-04 11:37:57 +08 Fri 2026-12-04 11:56:37 +08
+ -2 a1b2c3d4e5f640028000000000000002 Fri 2026-12-04 19:12:08 +08 Sat 2026-12-05 00:37:07 +08
+ -1 a1b2c3d4e5f640038000000000000003 Sat 2026-12-05 11:24:25 +08 Sun 2026-12-06 15:04:03 +08
+  0 a1b2c3d4e5f640048000000000000004 Sun 2026-12-06 15:04:23 +08 Thu 2026-12-10 20:40:40 +08
+```
+
 ### 3. 安全压缩日志空间（不要直接 `rm` 活跃文件）
 
 ```bash
 # 查看当前占用
 journalctl --disk-usage
+# Archived and active journals take up 1G in the file system.
 
 # 保留最近 500 MB 或 7 天内的归档日志
 sudo journalctl --vacuum-size=500M
 sudo journalctl --vacuum-time=7d
 ```
 
-若想长期限制上限，可在 `/etc/systemd/journald.conf`（或 `/etc/systemd/journald.conf.d/limit.conf`）中配置 `SystemMaxUse=500M`，然后执行 `sudo systemctl restart systemd-journald`。
+若想长期限制上限，可在 `/etc/systemd/journald.conf.d/limit.conf` 中配置 `SystemMaxUse=500M`，然后执行 `sudo systemctl restart systemd-journald`。若服务器尚未开启磁盘持久化，可按三步无中断落盘：
+
+{{< steps >}}
+{{< step number="1" title="创建持久化日志目录" >}}
+运行 `sudo mkdir -p /var/log/journal`（在默认 `Storage=auto` 下，该目录存在即触发持久化存储）。
+{{< /step >}}
+{{< step number="2" title="补齐目录权限与 SELinux 上下文" >}}
+运行 `sudo systemd-tmpfiles --create --prefix /var/log/journal`，确保属组 `systemd-journal` 与 ACL 正确生效。
+{{< /step >}}
+{{< step number="3" title="无缝把内存日志刷入磁盘（--flush）" >}}
+运行 `sudo journalctl --flush`（无需重启 `systemd-journald` 服务），立即把 `/run/log/journal` 里的本次启动日志迁移落盘。
+{{< /step >}}
+{{< /steps >}}
 
 ---
 
@@ -174,17 +238,27 @@ sudo journalctl --vacuum-time=7d
 
 > [!WARNING]
 > **执行 `journalctl -b -1` 报错 `Specifying boot ID or boot offset has no effect, no persistent journal was found`？**
-> 说明系统当前只启用了内存日志（`/run/log/journal`），尚未落盘持久化。在默认的 `Storage=auto` 策略下，只需创建持久化目录并通知 `journald` 即可生效：
+> 说明系统当前只启用了内存日志（`/run/log/journal`），尚未落盘持久化。在默认的 `Storage=auto` 策略下，执行下方三条命令即可在不中断日志采集的情况下平滑切换为持久化：
 > ```bash
 > sudo mkdir -p /var/log/journal
 > sudo systemd-tmpfiles --create --prefix /var/log/journal
-> sudo systemctl restart systemd-journald
+> sudo journalctl --flush
 > ```
 
-1. **普通用户查不到系统服务日志**：非 root 用户默认只能看到自己的用户级日志（`--user`），查看系统服务和内核日志需加 `sudo`，或将账号加入 `systemd-journal` / `adm` 用户组。
-2. **排查用户级服务记得加 `--user`**：像桌面环境下运行的 `pipewire`、用户自定义定时任务等属于 user unit，必须用 `journalctl --user -u <unit>` 查询，不加 `--user` 会显示空结果。
-3. **不要同时混用 `-f` 和 `-r`**：`-r` 是倒序查看（最新在前），实时跟踪日志应配合 `-n 50 -f` 使用；另外在脚本或管道里提取日志时加上 `--no-pager`，避免终端宽度截断长行。
+{{< accordion mode="collapse" separated="true" >}}
+{{< accordionItem title="1. 普通用户查不到系统服务日志" open="true" >}}
+非 root 用户默认只能看到自己的用户级日志（`--user`），查看系统服务和内核日志需加 `sudo`，或将账号加入 `systemd-journal` / `adm` 用户组。
+{{< /accordionItem >}}
+{{< accordionItem title="2. 排查用户级服务记得加 --user" >}}
+像桌面环境下运行的 `pipewire`、用户自定义定时任务等属于 user unit，必须用 `journalctl --user -u <unit>` 查询，不加 `--user` 会显示空结果。
+{{< /accordionItem >}}
+{{< accordionItem title="3. 不要同时混用 -f 和 -r，以及管道提取加 --no-pager" >}}
+`-f`（实时跟踪）与 `-r`（倒序显示）互斥，`journalctl` 会直接拒绝同时传入；实时跟踪应配合 `-n 50 -f` 使用。另外交互终端里默认走 `less -S` 分页器会把超长行横向截断（需按方向键滚动），在脚本或复制完整报错时加上 `--no-pager` 可直接输出不截断的完整行。
+{{< /accordionItem >}}
+{{< /accordion >}}
 
 排查分区空间为何被日志写满或删掉日志文件后空间未释放时，可配合查看 [df 与 du 命令指南](/posts/linux-cmd-df-du/) 与 [lsof 命令指南](/posts/linux-cmd-lsof/)：
 
 {{< article link="/posts/linux-cmd-df-du/" showSummary=true >}}
+
+[^1]: 参见 `journalctl(1)`：`-g` / `--grep` 遵循智能大小写（smart-case）规则——模式串全为小写时忽略大小写，包含任意大写字母时转为大小写敏感；也可通过 `--case-sensitive=true` 或 `false` 显式锁定。

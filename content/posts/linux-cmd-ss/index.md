@@ -1,7 +1,7 @@
 ---
 title: "ss 命令指南"
 date: 2026-12-02
-lastmod: 2026-12-07
+lastmod: 2026-12-10
 description: "Linux 套接字查看工具 ss 的常用场景与命令速查，涵盖监听端口与进程定位、TCP 状态分布、listen 全连接队列 Recv-Q/Send-Q 判读以及单连接内核指标查看。"
 summary: "ss 命令指南：梳理 Netlink 直读机制、LISTEN 与 ESTABLISHED 下 Recv-Q/Send-Q 的核心差异、常用过滤表达式及队列积压排查实战。"
 tags: ["Linux", "命令行", "Socket", "TCP", "网络排查"]
@@ -15,6 +15,8 @@ showZenMode: true
 ---
 
 `ss`（Socket Statistics，属于 `iproute2` 工具集）用来查看系统当前的 TCP、UDP、Unix Domain 等套接字状态。和老牌的 `netstat` 不同，`ss` 通过内核 Netlink 接口（`inet_diag` / `tcp_diag`）直接读取套接字表，不需要逐行解析 `/proc/net/tcp`，在连接数达到上万级别时依然很快。
+
+{{< badge >}}iproute2{{< /badge >}} {{< badge >}}Netlink SOCK_DIAG{{< /badge >}}
 
 ---
 
@@ -109,16 +111,45 @@ showZenMode: true
 
 ## 二、 最常用的命令速查
 
+`ss` 习惯把多个单字母选项连写（如 `-tulnp` 等价于 `-t -u -l -n -p`）。先拆开认清每个字母代表什么，再看组合命令一目了然。
+
+### 1. 常用单个选项
+
+| 选项                | 作用说明                                           | 单选项最简示例        |
+| :------------------ | :------------------------------------------------- | :-------------------- |
+| `-t` / `--tcp`      | 只显示 TCP 套接字                                  | `ss -t`               |
+| `-u` / `--udp`      | 只显示 UDP 套接字                                  | `ss -u`               |
+| `-x` / `--unix`     | 只显示 Unix Domain Socket                          | `ss -x`               |
+| `-4` / `-6`         | 仅显示 IPv4（`-4`）或仅显示 IPv6（`-6`）套接字     | `ss -4 -lnt`          |
+| `-l` / `--listening` | 只显示处于 `LISTEN` 监听状态的套接字               | `ss -l`               |
+| `-a` / `--all`      | 显示全部状态（同时包含监听与非监听连接）           | `ss -a`               |
+| `-n` / `--numeric`  | 不把端口号翻译为服务名（直接显示 `:8080`）         | `ss -n`               |
+| `-p` / `--processes` | 显示占用该套接字的进程名、PID 与 FD（常需 `sudo`） | `sudo ss -p`          |
+| `-s` / `--summary`  | 打印全系统各协议与各 TCP 状态的汇总统计            | `ss -s`               |
+| `-i` / `--info`     | 附加输出 TCP 内部指标（拥塞算法、RTT、cwnd、重传） | `ss -t -i`            |
+| `-m` / `--memory`   | 显示每个套接字的内核收发缓冲区内存占用（`skmem`）  | `ss -t -m`            |
+| `-o` / `--options`  | 显示 TCP 定时器信息（如 `keepalive`、`timewait`）  | `ss -t -o`            |
+| `-r` / `--resolve`  | 尝试将 IP 地址反向解析为主机名（默认关闭）         | `ss -t -r`            |
+
+### 2. 高频组合速查
+
 | 常用命令                                           | 作用                                              | 典型场景                             |
 | :------------------------------------------------- | :------------------------------------------------ | :----------------------------------- |
 | `sudo ss -tulnp`                                   | 列出所有监听中的 TCP/UDP 端口、数字地址与所属进程 | 查服务监听在 `127.0.0.1` 还是 `0.0.0.0` |
 | `ss -lnt`                                          | 只看监听中的 TCP 套接字（含全连接队列大小）       | 快速核对 `Recv-Q` / `Send-Q` 上限    |
-| `ss -s`                                            | 打印全系统各协议与各 TCP 状态的汇总统计           | 排查连接数暴涨、端口耗尽前的总览     |
-| `ss -tan state time-wait`                          | 仅过滤处于 `TIME-WAIT` 状态的 TCP 连接            | 检查短连接高频压测后的端口占用       |
+| `ss -tan state time-wait`                          | 仅过滤处于 `TIME-WAIT` 状态的 TCP 连接（`ss` 状态名用连字符[^1]） | 检查短连接高频压测后的端口占用       |
 | `sudo ss -tanp state close-wait`                   | 列出所有 `CLOSE-WAIT` 连接并显示对应进程          | 定位应用未及时 `close()` 的连接泄漏  |
 | `ss -tnp 'sport = :8080 or dport = :8080'`         | 按源端口或目标端口精确过滤                        | 聚焦单条业务服务的连接情况           |
 | `ss -tin dst 10.0.0.12`                            | 附加 `-i` 输出拥塞算法、RTT、cwnd、重传等内部信息 | 排查慢请求、吞吐骤降或网络抖动       |
 | `sudo ss -xlnp`                                    | 查看所有监听中的 Unix Domain Socket               | 排查本地进程间通信或 Docker/MySQL 套接字 |
+
+> [!TIP]- `ss` 内核态过滤表达式速查（注意括号内侧与 `=` 两侧必须留空格）
+> | 过滤维度 | 写法示例 | 说明 |
+> | :-- | :-- | :-- |
+> | **按 TCP 状态** | `state established`、`state syn-recv`、`state time-wait`、`state close-wait` | 状态名一律小写连字符（可用 `exclude` 排除） |
+> | **按端口** | `'sport = :8080'`、`'dport = :443'` | 端口前必须加冒号 `:`，`=` 两侧留空格 |
+> | **按地址与网段** | `'dst 10.0.0.12'`、`'src 192.168.1.0/24'` | 支持单 IP 与 CIDR 网段 |
+> | **复合逻辑组合** | `'( sport = :80 or sport = :443 ) and not dst 127.0.0.1'` | 括号 `(` 与 `)` 内侧都必须留空格，整段用单引号包裹 |
 
 ---
 
@@ -129,8 +160,8 @@ showZenMode: true
 当客户端连接超时或频繁重试，但服务端 CPU 并不高时，先看目标监听端口的 `Recv-Q` 是否逼近或达到 `Send-Q`：
 
 ```bash
-# 查看 8080 端口的监听状态、队列长度与进程信息
-sudo ss -lntpo 'sport = :8080'
+# 查看 8080 端口的监听状态、全连接队列长度与进程信息
+sudo ss -lntp 'sport = :8080'
 ```
 
 典型输出示例：
@@ -170,14 +201,22 @@ CLOSE-WAIT   37
 需要确认慢连接是卡在网络拥塞还是卡在对端接收窗口（零窗口）时，加上 `-i`（TCP 内部信息）和 `-m`（Socket 内存占用）：
 
 ```bash
-ss -tinm 'dport = :443' | head -n 6
+ss -tinm 'dport = :40285' | head -n 4
 ```
 
-输出中重点关注几个字段：
-- **`rtt:12.4/1.8`**：平滑往返时延与方差（单位 ms）；
+以本机环回连接为例，实测输出如下：
+
+```text
+State Recv-Q Send-Q Local Address:Port  Peer Address:Port
+ESTAB 0      0          127.0.0.1:43346    127.0.0.1:40285
+	 skmem:(r0,rb131072,t0,tb2626560,f0,w0,o0,bl0,d0) cubic wscale:10,10 rto:201 rtt:0.027/0.015 ato:40 mss:32768 pmtu:65535 rcvmss:536 advmss:65483 cwnd:10 bytes_sent:18 bytes_acked:19 bytes_received:18 segs_out:4 segs_in:3 data_segs_out:1 data_segs_in:1 delivered:2 app_limited rcv_space:65495 minrtt:0.004 snd_wnd:65536 rcv_wnd:65536
+```
+
+输出中重点关注几个字段（本机 `lo` 上 `rtt` 为微秒级，跨机房或公网连接通常在毫秒到几十毫秒，出现重传时会多出 `retrans` 字段）：
+- **`rtt:0.027/0.015`**：平滑往返时延与方差（单位 ms）；
 - **`cwnd:10`**：当前拥塞窗口大小（单位 MSS）；
-- **`retrans:0/4`**：当前未确认重传段数 / 连接生命周期内累计重传次数；
-- **`skmem:(r0,rb131072,t0,tb87040,...)`**：当前接收/发送缓冲区已用字节（`r`/`t`）及上限（`rb`/`tb`）。
+- **`retrans:0/4`**（发生重传时显示）：当前未确认重传段数 / 连接生命周期内累计重传次数；
+- **`skmem:(r0,rb131072,t0,tb2626560,...)`**：当前接收/发送缓冲区已用字节（`r`/`t`）及上限（`rb`/`tb`）。
 
 ---
 
@@ -187,17 +226,29 @@ ss -tinm 'dport = :443' | head -n 6
 > **不要用同一套规则去解读 `LISTEN` 和 `ESTABLISHED` 的 `Recv-Q / Send-Q`。**
 > 在 `LISTEN` 状态下，这两列代表全连接队列里的**连接条数**（当前积压 / 最大容量）；到了 `ESTABLISHED` 等已连接状态，它们立刻变成内核收发缓冲区里的**字节数**（未读字节 / 未确认字节）。排查线上故障时把单位搞混，很容易误判瓶颈方向。
 
-1. **普通用户运行 `ss -tulnp` 看不到进程列**：`Process` 列需要读取其他进程的 `/proc/<pid>/fd`，非 root 用户只能看到自己的进程，看不到其他用户的 `users:(...)` 信息。排查端口占用时直接加 `sudo` 更省事。
-2. **漏加 `-n` 会把端口翻译成服务名**：和老工具 `netstat` 不同，`ss` 默认并不会对 IP 做反向 DNS 解析（需显式加 `-r` 才会反解主机名），但不加 `-n` 仍会把端口号翻译成 `/etc/services` 里的名称（如 `8080` 变成 `http-alt`、`22` 变成 `ssh`），并把带宽字段转为人类可读单位，不方便按数字端口 grep 或脚本处理。日常排查几乎总是带上 `-n`。
-3. **过滤表达式里的空格和引号容易写错**：在 `ss -tn 'sport = :8080'` 中，`=` 两侧必须留空格，且整段过滤条件建议用单引号包裹，避免 Shell 提前展开括号或逻辑符；端口前的冒号 `:` 不能省略。
-4. **`ss -lnt` 只能看到全连接队列，看不到半连接队列（SYN Queue）上限**：想观察当前处于半连接握手的连接数，使用 `ss -tan state syn-recv | wc -l`，并与内核参数 `net.ipv4.tcp_max_syn_backlog` 对照。
+{{< accordion mode="collapse" separated="true" >}}
+{{< accordionItem title="1. 普通用户运行 ss -tulnp 看不到进程列" open="true" >}}
+`Process` 列需要读取其他进程的 `/proc/<pid>/fd`，非 root 用户只能看到自己的进程，看不到其他用户的 `users:(...)` 信息。排查端口占用时直接加 `sudo` 更省事。
+{{< /accordionItem >}}
+{{< accordionItem title="2. 漏加 -n 会把端口翻译成服务名" >}}
+和老工具 `netstat` 不同，`ss` 默认并不会对 IP 做反向 DNS 解析（需显式加 `-r` 才会反解主机名），但不加 `-n` 仍会把端口号翻译成 `/etc/services` 里的名称（如 `8080` 变成 `http-alt`、`22` 变成 `ssh`），并把带宽字段转为人类可读单位，不方便按数字端口 grep 或脚本处理。日常排查几乎总是带上 `-n`。
+{{< /accordionItem >}}
+{{< accordionItem title="3. 过滤表达式里的空格、冒号和状态名格式容易写错" >}}
+在 `ss -tn '( sport = :80 or sport = :443 )'` 中，`=` 两侧以及括号 `(` `)` 内侧都必须留空格，端口前的冒号 `:` 不能省略，整段条件建议用单引号包裹。另外 `ss` 状态名使用连字符（如 `state close-wait`、`state time-wait`），写成下划线 `close_wait` 会直接报语法错误。
+{{< /accordionItem >}}
+{{< accordionItem title="4. ss -lnt 只能看到全连接队列，看不到半连接队列（SYN Queue）上限" >}}
+想观察当前处于半连接握手的连接数，使用 `ss -tan state syn-recv | wc -l`，并与内核参数 `net.ipv4.tcp_max_syn_backlog` 及 `min(backlog, somaxconn)` 对照。
+{{< /accordionItem >}}
+{{< /accordion >}}
 
 关于 `listen()` 半连接/全连接队列、`Recv-Q/Send-Q` 背后的内核缓冲区结构，以及 `TIME_WAIT` 与 `SO_REUSEADDR` 的完整原理，见 [Linux Socket 套接字专题](/posts/linux-socket/)。
 
-需要继续深入数据包层、系统调用层或按进程 FD 维度交叉排查时，可配套查看：
+需要从应用层核对 HTTP 请求耗时与重定向时，可查阅 [curl 命令指南](/posts/linux-cmd-curl/)；继续深入数据包层、系统调用层或按进程 FD 维度交叉排查时，可配套查看：
 
 {{< article link="/posts/linux-cmd-tcpdump/" showSummary=true >}}
 
 {{< article link="/posts/linux-cmd-strace/" showSummary=true >}}
 
 {{< article link="/posts/linux-cmd-lsof/" showSummary=true >}}
+
+[^1]: RFC 与内核常量中的 TCP 状态使用下划线命名（如 `ESTABLISHED`、`TIME_WAIT`、`CLOSE_WAIT`、`SYN_RECV`），而 `ss` 的输出列与 `state` 过滤器均使用连字符或缩写形式（输出 `ESTAB`、`TIME-WAIT`、`CLOSE-WAIT`、`SYN-RECV`，过滤写 `established`、`time-wait`、`close-wait`、`syn-recv`）。

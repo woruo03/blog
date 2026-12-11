@@ -1,9 +1,9 @@
 ---
 title: "Linux fcntl 系统调用专题"
 date: 2026-12-07
-lastmod: 2026-12-07
-description: "系统梳理 Linux fcntl 系统调用的 6 大命令族与内核作用层级，涵盖 F_DUPFD_CLOEXEC、F_GETFD/F_SETFD 与 F_GETFL/F_SETFL 静默忽略坑点、POSIX 记录锁与 Linux OFD 锁（F_OFD_SETLK）及 flock 横向对比、F_SETPIPE_SZ 管道扩容与 memfd F_ADD_SEALS 密封防篡改，附可编译运行的 POSIX C11 示例与排查速查。"
-summary: "Linux 笔记专栏第四篇：按内核作用层级拆解 fcntl 的 6 大命令族，讲透 F_SETFD 与 F_SETFL 的易错边界、POSIX 记录锁的 close 误释放陷阱与 Linux OFD 锁解法，以及管道容量与 memfd 密封机制。"
+lastmod: 2026-12-10
+description: "整理 Linux fcntl 系统调用的 6 大命令族与内核作用层级，涵盖 F_DUPFD_CLOEXEC、F_GETFD/F_SETFD 与 F_GETFL/F_SETFL 静默忽略坑点、POSIX 记录锁与 Linux OFD 锁（F_OFD_SETLK）及 flock 横向对比、F_SETPIPE_SZ 管道扩容与 memfd F_ADD_SEALS 密封防篡改，附可编译运行的 POSIX C11 示例与排查速查。"
+summary: "Linux 笔记专栏第四篇：按内核作用层级拆解 fcntl 的 6 大命令族，梳理 F_SETFD 与 F_SETFL 的易错边界、POSIX 记录锁的 close 误释放陷阱与 Linux OFD 锁解法，以及管道容量与 memfd 密封机制。"
 tags: ["Linux", "fcntl", "文件锁", "系统调用", "系统编程"]
 categories: ["学习笔记"]
 series: ["linux-notes"]
@@ -14,7 +14,9 @@ showTableOfContents: true
 showZenMode: true
 ---
 
-本文是「Linux 笔记」专栏的第四篇，系统梳理 Linux 下最常用来操作已打开文件描述符的通用系统调用 **`fcntl(2)`**（File Control）：先按内核作用层级理清它的 6 大命令族，再拆解最容易写错的 `F_SETFD` / `F_SETFL` 边界、传统 POSIX 记录锁与 Linux OFD 锁的差异，以及调整管道容量（`F_SETPIPE_SZ`）和共享内存密封（`F_ADD_SEALS`）两个高频 Linux 扩展，文末附可直接编译运行的 POSIX C11 示例与排查命令。
+本文是「Linux 笔记」专栏的第四篇，整理 Linux 下最常用来操作已打开文件描述符的通用系统调用 **`fcntl(2)`**（File Control）：先按内核作用层级理清它的 6 大命令族，再拆解最容易写错的 `F_SETFD` / `F_SETFL` 边界、传统 POSIX 记录锁与 Linux OFD 锁的差异，以及调整管道容量（`F_SETPIPE_SZ`）和共享内存密封（`F_ADD_SEALS`）两个高频 Linux 扩展，文末附可直接编译运行的 POSIX C11 示例与排查命令。
+
+{{< badge >}}POSIX.1-2008{{< /badge >}} {{< badge >}}Linux 3.15+ / 3.17+{{< /badge >}}
 
 ---
 
@@ -35,7 +37,7 @@ int fcntl(int fd, int op, ... /* arg */);
 | **1. 复制描述符** | `F_DUPFD`、`F_DUPFD_CLOEXEC` | `files_struct` | POSIX | 分配不小于 `min_fd` 的最小空闲 fd，并原子设 `FD_CLOEXEC` |
 | **2. FD 描述符标志** | `F_GETFD`、`F_SETFD` | `files_struct`（私有） | POSIX | 读取/设置该 fd 槽位私有的 `FD_CLOEXEC` |
 | **3. 文件状态标志** | `F_GETFL`、`F_SETFL` | `struct file`（共享） | POSIX | 读取访问模式，修改 `O_NONBLOCK` / `O_APPEND` 等 5 个状态位 |
-| **4. 劝告式文件锁** | `F_SETLK` / `F_SETLKW` / `F_GETLK`；`F_OFD_SETLK` / `F_OFD_SETLKW` | `inode`（进程级）或 `struct file`（OFD 级） | POSIX / Linux 3.15+ | 跨进程或多线程字节范围读写互斥锁 |
+| **4. 劝告式文件锁** | `F_SETLK` / `F_SETLKW` / `F_GETLK`；`F_OFD_SETLK` / `F_OFD_SETLKW` / `F_OFD_GETLK` | `inode`（进程级）或 `struct file`（OFD 级） | POSIX / Linux 3.15+ | 跨进程或多线程字节范围读写互斥锁 |
 | **5. 管道容量调整** | `F_GETPIPE_SZ`、`F_SETPIPE_SZ` | 管道缓冲区 | Linux 2.6.35+ | 查看或调大管道环形缓冲区（默认 64 KB） |
 | **6. 文件密封（Sealing）** | `F_ADD_SEALS`、`F_GET_SEALS` | `inode`（`memfd`） | Linux 3.17+ | 锁定 `memfd` 禁止缩容/扩容/写入，防止跨进程 `mmap` 触发 `SIGBUS` |
 
@@ -101,7 +103,7 @@ int fcntl(int fd, int op, ... /* arg */);
     <text x="342" y="182" text-anchor="middle" class="t-lbl">打开文件描述（共享）</text>
     <text x="342" y="203" text-anchor="middle" class="t-code">struct file</text>
     <text x="454" y="174" class="t-lbl">F_GETFL / F_SETFL（仅 5 个可改位）</text>
-    <text x="454" y="195" class="t-code">F_OFD_SETLK / F_OFD_SETLKW</text>
+    <text x="454" y="195" class="t-code">F_OFD_SETLK / F_OFD_SETLKW / F_OFD_GETLK</text>
     <text x="454" y="218" class="t-a">跨 dup / fork 共享状态；OFD 锁随 struct file 释放</text>
     <rect x="236" y="248" width="568" height="94" rx="10" class="c-panel"/>
     <rect x="250" y="262" width="184" height="66" rx="8" class="c-green"/>
@@ -165,7 +167,7 @@ POSIX 记录锁通过 `struct flock` 指定文件内的字节区间（`l_len = 0
 
 ### 2. Linux 3.15+ 的正确解法：OFD 锁（`F_OFD_SETLK` / `F_OFD_SETLKW`）
 
-为了根治上述设计缺陷，Linux 3.15 引入了 **Open File Description Locks（OFD 锁）**，命令名把 `F_` 换成 `F_OFD_`（`F_OFD_SETLK`、`F_OFD_SETLKW`、`F_OFD_GETLK`，glibc 下需定义 `#define _GNU_SOURCE`）：
+为了解决上述设计缺陷，Linux 3.15 引入了 **Open File Description Locks（OFD 锁）**，命令名把 `F_` 换成 `F_OFD_`（`F_OFD_SETLK`、`F_OFD_SETLKW`、`F_OFD_GETLK`，glibc 下需定义 `#define _GNU_SOURCE`）：
 
 - 锁绑定到 **`struct file`（打开文件描述）** 而非进程 PID；
 - 每次独立 `open()` 产生各自独立的 `struct file`，所以同进程多线程各自 `open()` 可以正常互斥，关闭 `fd2` **绝不会**释放 `fd1` 的锁；
@@ -231,11 +233,11 @@ POSIX 记录锁通过 `struct flock` 指定文件内的字节区间（`l_len = 0
     <rect x="16" y="200" width="788" height="146" rx="10" class="c-panel"/>
     <text x="34" y="223" class="t-head">Linux OFD 锁（F_OFD_SETLK）：锁绑定到独立 struct file</text>
     <rect x="32" y="236" width="212" height="54" rx="8" class="c-green"/>
-    <text x="138" y="258" text-anchor="middle" class="t-code">fd1 -&gt; struct file #1</text>
+    <text x="138" y="258" text-anchor="middle" class="t-code">fd1 → struct file #1</text>
     <text x="138" y="278" text-anchor="middle" class="t-sub">F_OFD_SETLK 持有写锁</text>
     <line x1="244" y1="263" x2="294" y2="263" class="line-g" marker-end="url(#fc2-arr-g)"/>
     <rect x="298" y="236" width="218" height="54" rx="8" class="c-blue"/>
-    <text x="407" y="258" text-anchor="middle" class="t-code">fd2 -&gt; struct file #2</text>
+    <text x="407" y="258" text-anchor="middle" class="t-code">fd2 → struct file #2</text>
     <text x="407" y="278" text-anchor="middle" class="t-sub">读完后执行 close(fd2)</text>
     <line x1="516" y1="263" x2="566" y2="263" class="line-g" marker-end="url(#fc2-arr-g)"/>
     <rect x="570" y="236" width="218" height="54" rx="8" class="c-green"/>
@@ -258,6 +260,26 @@ POSIX 记录锁通过 `struct flock` 指定文件内的字节区间（`l_len = 0
 | **跨进程崩溃自动释放** | 是（内核兜底） | 是（内核兜底） | 是（内核兜底） |
 | **选型建议** | 仅兼容老旧非 Linux POSIX 环境时用 | **Linux 上需要字节范围锁时首选** | **整文件单实例锁（如 PID / `.sock` 锁文件）最简洁** |
 
+{{< mermaid >}}
+flowchart TB
+    Start(["需要 Linux 劝告式文件锁"]) --> Gran{"只需锁整个文件<br/>（如 PID / 单实例锁）？"}
+    Gran -->|是| Flock["flock(fd, LOCK_EX | LOCK_NB)<br/>按 struct file 绑定 · 接口最简洁"]
+    Gran -->|否：需要字节范围锁| Platform{"运行环境仅为 Linux 3.15+？"}
+    Platform -->|是| Ofd["F_OFD_SETLK / F_OFD_SETLKW<br/>避开 close 误释锁 · 务必设 l_pid = 0"]
+    Platform -->|否：需跨 POSIX / 老内核| Posix["F_SETLK / F_SETLKW<br/>严格隔离 open/close · 避免多线程混用"]
+
+    classDef hw stroke:#f59e0b,stroke-width:2px
+    classDef idx stroke:#2563eb,stroke-width:2px
+    classDef ok stroke:#10b981,stroke-width:2px
+    class Start,Gran,Platform hw
+    class Posix idx
+    class Flock,Ofd ok
+{{< /mermaid >}}
+
+> [!NOTE]- 生产环境两个必知边界：OFD 死锁检测与 `flock` 互不排斥[^1]
+> 1. **`F_OFD_SETLKW` 不做内核级死锁检测**：与传统 `F_SETLKW` 会检测环路并返回 `EDEADLK` 不同，内核对 `F_OFD_SETLKW` 不执行死锁检测。多文件或分段加锁时，应用层必须统一加锁顺序，或改用非阻塞 `F_OFD_SETLK` 配合超时重试。
+> 2. **`flock(2)` 与 `fcntl` 锁在 Linux 上彼此独立**：进程 A 用 `flock()` 锁住文件时，进程 B 用 `F_SETLK` 或 `F_OFD_SETLK` 加锁**不会发生冲突**。多个进程协同访问同一文件时，必须统一约定同一种锁机制。
+
 ---
 
 ## 四、 Linux 特色扩展：`F_SETPIPE_SZ` 与 `memfd` 密封
@@ -276,12 +298,29 @@ Linux 管道默认容量为 16 个内存页（4 KB 页系统下共 **64 KB**）�
 
 跨进程共享内存有一个隐蔽的安全隐患：进程 A 通过 `memfd_create()` 创建内存文件并借 `AF_UNIX` `SCM_RIGHTS` 过户给进程 B，如果进程 B `mmap()` 之后，恶意的进程 A 偷偷调用 `ftruncate(mfd, 0)` 把文件截断，进程 B 一访问映射地址就会当场收到 **`SIGBUS`** 崩溃。
 
-Linux 3.17 引入的文件密封机制直接封死了这个漏洞（要求创建时传入 **`MFD_ALLOW_SEALING`**）：
+Linux 3.17 引入的文件密封机制用于防范这类截断与篡改（要求创建时传入 **`MFD_ALLOW_SEALING`**）：
 
-- **`F_SEAL_SHRINK`**：禁止缩小文件尺寸（彻底杜绝对方截断引发 `SIGBUS`）；
+- **`F_SEAL_SHRINK`**：禁止缩小文件尺寸（防止对方截断引发 `SIGBUS`）；
 - **`F_SEAL_GROW`**：禁止扩大文件尺寸；
 - **`F_SEAL_WRITE`**：禁止继续修改内容（已有可写映射存在时会先拒绝，确保内容真正冻结）；
 - **`F_SEAL_SEAL`**：封死“加密封”权限本身，此后任何人都不能再添加新密封。
+
+跨进程传递只读共享数据时的标准四步流程如下：
+
+{{< steps >}}
+{{< step number="1" title="创建允许密封的内存文件 memfd_create()" >}}
+发送方调用 `memfd_create("name", MFD_CLOEXEC | MFD_ALLOW_SEALING)` 创建匿名内存文件，并 `ftruncate()` 设定容量。
+{{< /step >}}
+{{< step number="2" title="写入数据并解除可写映射" >}}
+发送方完成写入；若使用过 `MAP_SHARED` 可写映射，先调用 `munmap()` 释放所有可写映射，否则后续加 `F_SEAL_WRITE` 会报 `EBUSY`。
+{{< /step >}}
+{{< step number="3" title="一次性施加不可逆密封 F_ADD_SEALS" >}}
+通过 `fcntl(mfd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL)` 冻结尺寸、内容及密封位本身。
+{{< /step >}}
+{{< step number="4" title="过户给对端并先校验 F_GET_SEALS 再 mmap" >}}
+经 `AF_UNIX` `SCM_RIGHTS` 把 `mfd` 传给接收方；接收方先调 `fcntl(fd, F_GET_SEALS)` 确认目标密封位齐全后再 `mmap(..., PROT_READ, ...)`，无需担心对端截断触发 `SIGBUS`。
+{{< /step >}}
+{{< /steps >}}
 
 **密封一旦加上就不可撤销**，接收端只需在 `mmap()` 之前调一次 `fcntl(fd, F_GET_SEALS)` 检查所需密封位是否齐全，就能放心映射共享数据。关于 `memfd_create`、`shm_open` 与 `SCM_RIGHTS` 过户 `fd` 的完整协作流程，见专栏第二篇：
 
@@ -361,6 +400,12 @@ static int demo_dup_and_flags(void) {
         return -1;
     }
     int fdfl = fcntl(pfd[0], F_GETFD, 0);
+    if (fdfl < 0) {
+        perror("F_GETFD");
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
     printf("[F_SETFL(O_CLOEXEC)] returned 0, but FD_CLOEXEC=%d (silently ignored!)\n",
            (fdfl & FD_CLOEXEC) ? 1 : 0);
 
@@ -372,6 +417,12 @@ static int demo_dup_and_flags(void) {
         return -1;
     }
     fdfl = fcntl(pfd[0], F_GETFD, 0);
+    if (fdfl < 0) {
+        perror("F_GETFD");
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
     printf("[F_SETFD(FD_CLOEXEC)] now FD_CLOEXEC=%d\n", (fdfl & FD_CLOEXEC) ? 1 : 0);
 
     // F_DUPFD_CLOEXEC：复制到 >= 10 的最小空闲 fd 并原子设置 FD_CLOEXEC
@@ -382,8 +433,16 @@ static int demo_dup_and_flags(void) {
         close(pfd[1]);
         return -1;
     }
+    int high_fdfl = fcntl(high_fd, F_GETFD, 0);
+    if (high_fdfl < 0) {
+        perror("F_GETFD(high_fd)");
+        close(high_fd);
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
     printf("[F_DUPFD_CLOEXEC] new fd=%d (>=10), FD_CLOEXEC=%d\n",
-           high_fd, (fcntl(high_fd, F_GETFD, 0) & FD_CLOEXEC) ? 1 : 0);
+           high_fd, (high_fdfl & FD_CLOEXEC) ? 1 : 0);
 
     // 演示 F_GETPIPE_SZ / F_SETPIPE_SZ
     int old_sz = fcntl(pfd[1], F_GETPIPE_SZ);
@@ -433,10 +492,14 @@ static int demo_ofd_lock(void) {
 
     // 模拟第三方库在同一进程内重新 open + close 同一文件：OFD 锁不受影响
     int fd2 = open(tmpl, O_RDONLY | O_CLOEXEC);
-    if (fd2 >= 0) {
-        close(fd2);
-        printf("[parent] opened & closed separate fd2 on same path\n");
+    if (fd2 < 0) {
+        perror("open(fd2)");
+        close(fd1);
+        unlink(tmpl);
+        return -1;
     }
+    close(fd2);
+    printf("[parent] opened & closed separate fd2 on same path\n");
 
     // fork 子进程独立 open 同一路径，验证父进程的 OFD 锁仍然生效
     fflush(stdout);
@@ -464,8 +527,12 @@ static int demo_ofd_lock(void) {
     }
 
     int status = 0;
-    waitpid(pid, &status, 0);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    pid_t wp;
+    do {
+        wp = waitpid(pid, &status, 0);
+    } while (wp < 0 && errno == EINTR);
+    if (wp < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        if (wp < 0) perror("waitpid");
         close(fd1);
         unlink(tmpl);
         return -1;
@@ -562,9 +629,11 @@ gcc -std=c11 -Wall -Wextra -O2 fcntl_demo.c -o fcntl_demo
 | **查看普通用户管道扩容上限** | `cat /proc/sys/fs/pipe-max-size` | 超过该上限调 `F_SETPIPE_SZ` 且无 `CAP_SYS_RESOURCE` 会报 `EPERM` |
 | **跟踪进程真实的 `fcntl` 调用参数** | `strace -f -e trace=fcntl ./app` | 核对 `F_SETFL`、`F_SETFD`、`F_OFD_SETLK`、`F_ADD_SEALS` 的入参与返回 `errno` |
 
-关于 `strace` 的进阶过滤与耗时分析用法，可配套查阅 Linux 命令专栏：
+关于 `strace` 的系统调用追踪与 `lsof` 的进程文件句柄定位，可配套查阅 Linux 命令专栏：
 
 {{< article link="/posts/linux-cmd-strace/" showSummary=true >}}
+
+{{< article link="/posts/linux-cmd-lsof/" showSummary=true >}}
 
 ### 2. 高频排坑备忘
 
@@ -582,6 +651,8 @@ Linux 的 `F_SETFL` 只修改 `O_APPEND`、`O_ASYNC`、`O_DIRECT`、`O_NOATIME`�
 内核要求锁类型与文件打开模式匹配：对 `O_RDONLY` 打开的 `fd` 申请 `F_WRLCK`，或者对 `O_WRONLY` 打开的 `fd` 申请 `F_RDLCK`，都会直接失败并报 `EBADF`（注意 `flock()` 没有这条限制，只读 fd 也能加 `LOCK_EX`）。
 {{< /accordionItem >}}
 {{< accordionItem title="5. F_SETPIPE_SZ 或 F_ADD_SEALS 返回 EPERM" >}}
-两种常见原因：一是普通进程给管道设定的容量超过了 `/proc/sys/fs/pipe-max-size`；二是调用 `F_ADD_SEALS` 时，对应的 `memfd` 在 `memfd_create()` 阶段漏传了 `MFD_ALLOW_SEALING`，或者对象先前已被打上 `F_SEAL_SEAL` 封死了进一步加锁权限。
+常见原因有三类：一是普通进程给管道设定的容量超过了 `/proc/sys/fs/pipe-max-size`；二是调用 `F_ADD_SEALS` 时，对应的 `memfd` 在 `memfd_create()` 阶段漏传了 `MFD_ALLOW_SEALING`，或先前已被打上 `F_SEAL_SEAL` 封死了进一步密封权限；三是调用 `F_ADD_SEALS` 的 `fd` 本身不具备写权限（例如仅以 `O_RDONLY` 打开）。
 {{< /accordionItem >}}
 {{< /accordion >}}
+
+[^1]: 参见 Linux man-pages `fcntl(2)`：`F_OFD_SETLKW` 不执行内核级死锁检测（不会返回 `EDEADLK`）；同时 Linux 上 `flock(2)` 锁与 `fcntl` 记录锁/OFD 锁相互独立、互不排斥。

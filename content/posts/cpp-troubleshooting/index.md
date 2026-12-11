@@ -1,7 +1,7 @@
 ---
 title: "C++ 问题排查专题"
 date: 2026-11-30
-lastmod: 2026-12-07
+lastmod: 2026-12-10
 description: "持续整理的 C++ 问题排查笔记，涵盖 Linux 程序崩溃定位（信号与内核日志、Core Dump、GDB、ASan/UBSan）、内存泄漏检测工具选型（Valgrind、LSan、堆剖析与 eBPF），以及排查流程与 RAII 防漏盲区。"
 summary: "C++ 问题排查专题笔记，按崩溃定位、内存泄漏检测、线上线下排查流程与源码预防的顺序梳理 Linux 下常用诊断工具、真实命令示例及常见误区。"
 tags: ["cpp", "GDB", "Valgrind", "Core Dump", "内存泄漏", "问题排查"]
@@ -14,13 +14,13 @@ showTableOfContents: true
 showZenMode: true
 ---
 
-本文整理 Linux 环境下排查 C++ 程序崩溃与内存泄漏的常用方法、工具链用法和容易踩到的盲区，按“崩溃定位 → 泄漏检测 → 排查流程 → 编码预防”的顺序组织，后续会结合具体案例继续补充。
+本篇整理 {{< badge >}}Linux{{< /badge >}} 环境下排查 C++ 程序崩溃与内存泄漏的常用方法、工具链用法（{{< badge >}}GDB{{< /badge >}} {{< badge >}}ASan / Valgrind{{< /badge >}} {{< badge >}}C++14+{{< /badge >}}）与常见盲区，按“崩溃定位 → 泄漏检测 → 排查流程 → 编码预防”顺序组织。
 
 ---
 
 ## 一、 Linux 程序崩溃定位
 
-程序异常退出时，不要急着盲猜代码。按“先看退出信号与系统日志 → 再看有没有 Core Dump → 最后决定离线分析还是复现调试”的顺序排查，能省掉大量无用功。
+程序异常退出时，按“先看退出信号与系统日志 → 再看有没有 Core Dump → 最后决定离线分析还是复现调试”的顺序排查，能更快缩小范围。
 
 ### 1. 先查日志与崩溃信号
 
@@ -56,11 +56,11 @@ journalctl -k --since "1 hour ago" | grep -iE 'killed process|oom|segfault'
 {{< mermaid >}}
 flowchart TB
     Start(["程序异常退出 / 崩溃"]) --> Log["先查 stderr 日志、退出码与 dmesg / journalctl"]
-    Log --> IsOOM{"是否为 OOM Killer<br/>(SIGKILL / 137)?"}
-    IsOOM -->|是，无 Core Dump| MemPath["转入内存增长与泄漏排查<br/>(见第二、三章)"]
-    IsOOM -->|否，SIGSEGV / SIGABRT 等| HasCore{"现场是否已有<br/>Core Dump?"}
+    Log --> IsOOM{"是否为 OOM Killer<br/>（SIGKILL / 137）？"}
+    IsOOM -->|是，无 Core Dump| MemPath["转入内存增长与泄漏排查<br/>（见第二、三章）"]
+    IsOOM -->|否，SIGSEGV / SIGABRT 等| HasCore{"现场是否已有<br/>Core Dump？"}
     HasCore -->|有| Offline["匹配同版本带符号二进制<br/>gdb ./app core 离线分析"]
-    HasCore -->|无| Repro{"能否在开发或测试<br/>环境稳定复现?"}
+    HasCore -->|无| Repro{"能否在开发或测试<br/>环境稳定复现？"}
     Repro -->|能复现| Live["-g 编译用 GDB 现场复现<br/>怀疑越界 / UAF 优先开 ASan + UBSan"]
     Repro -->|难复现| Prep["开启 ulimit -c 与 core_pattern / coredumpctl<br/>补全关键日志，等待下次捕获"]
 
@@ -76,11 +76,19 @@ flowchart TB
 
 ### 3. 事后分析：开启并分析 Core Dump
 
-Core Dump 是进程崩溃瞬间用户态内存、寄存器和各线程栈帧的完整快照。实际运维中经常遇到“程序崩了但当前目录找不到 `core` 文件”，常见原因有三个：
+Core Dump 是进程崩溃瞬间用户态内存、寄存器和各线程栈帧的完整快照。运维中常遇到“程序崩了但当前目录找不到 `core` 文件”，常见原因如下：
 
-1. **资源上限为 0**：默认配置下 `ulimit -c` 往往是 `0`，内核不会落盘 Core 文件。当前终端测试需执行 `ulimit -c unlimited`；若由 `systemd` 托管服务，需要在对应 `.service` 文件的 `[Service]` 段加上 `LimitCORE=infinity`。
-2. **被 `systemd-coredump` 等管道接管**：检查 `/proc/sys/kernel/core_pattern`。如果内容以 `|` 开头（例如 Fedora、Ubuntu 等现代发行版常见的 `|/usr/lib/systemd/systemd-coredump ...`），Core 文件不会生成在当前目录，而是交给系统统一归档，需要用 `coredumpctl` 查询和拉起 GDB。
-3. **路径权限或磁盘空间不足**：如果 `core_pattern` 指向自定义目录（如 `/var/crash/core.%e.%p.%t`），要确认目录已创建、进程有写权限且剩余磁盘足够容纳整个进程内存映像。
+{{< accordion mode="collapse" separated="true" >}}
+{{< accordionItem title="1. 资源上限为 0（ulimit -c / LimitCORE）" open="true" >}}
+默认配置下 `ulimit -c` 往往是 `0`，内核不会落盘 Core 文件。当前终端测试需执行 `ulimit -c unlimited`；若由 `systemd` 托管服务，需要在对应 `.service` 文件的 `[Service]` 段加上 `LimitCORE=infinity`。
+{{< /accordionItem >}}
+{{< accordionItem title="2. 被 systemd-coredump 等管道接管" >}}
+检查 `/proc/sys/kernel/core_pattern`。如果内容以 `|` 开头（例如 Fedora、Ubuntu 等现代发行版常见的 `|/usr/lib/systemd/systemd-coredump ...`），Core 文件不会生成在当前目录，而是交给系统统一归档，需要用 `coredumpctl` 查询和拉起 GDB。
+{{< /accordionItem >}}
+{{< accordionItem title="3. 路径权限或磁盘空间不足" >}}
+如果 `core_pattern` 指向自定义目录（如 `/var/crash/core.%e.%p.%t`），要确认目录已创建、进程有写权限且剩余磁盘足够容纳整个进程内存映像。
+{{< /accordionItem >}}
+{{< /accordion >}}
 
 ```bash
 # 1. 检查当前 shell 限制与内核转储规则
@@ -186,11 +194,13 @@ gdb ./myapp core
 
 > [!TIP]
 > **生产环境如何兼顾包体大小与可调试性？**
-> 不要等线上崩溃后再用源码重新编译——哪怕改动很小，指令偏移和 Build-ID 变化后也会导致栈帧错乱或只显示 `??`。规范做法是在构建发布版本时始终带上 `-g`（如 `-O2 -g`），发布前用 `objcopy` 把调试符号剥离并随版本归档：
+> 不要等线上崩溃后再用源码重新编译，哪怕改动很小，指令偏移和 Build-ID 变化后也会导致栈帧错乱或只显示 `??`。规范做法是在构建发布版本时始终带上 `-g`（如 `-O2 -g`），发布前用 `objcopy` 把调试符号剥离并随版本归档：
+>
 > ```bash
 > objcopy --only-keep-debug myapp myapp.debug
 > objcopy --strip-debug --add-gnu-debuglink=myapp.debug myapp
 > ```
+>
 > 线上运行瘦身后的 `myapp`，收到 Core 文件后把对应版本的 `myapp.debug` 放回同目录（或通过 `gdb -s myapp.debug -e myapp -c core` 加载），即可完整还原符号与源码行号。
 
 {{< article link="/posts/linux-cmd-objcopy/" showSummary=true >}}
@@ -247,15 +257,29 @@ user = 0x0
 > 堆缓冲区越界、释放后使用（Use-After-Free）或双重释放（Double Free），往往在 T1 时刻悄悄写坏了相邻堆块或分配器元数据，程序却直到 T2 时刻某次完全无关的 `new` / `delete` 时才触发 `SIGSEGV` 或 `SIGABRT`。GDB 停在 T2 看到的只是“受害现场”。
 >
 > 只要能在测试环境复现，遇到可疑内存破坏应优先打开 **AddressSanitizer (ASan)** 和 **UndefinedBehaviorSanitizer (UBSan)** 重新编译运行，把崩溃拦在第一次非法读写的“第一案发现场”：
+>
 > ```bash
 > g++ -std=c++20 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -o app_asan app.cpp
 > ./app_asan
 > ```
+>
 > 若提示找不到 `libasan` / `libubsan`，按发行版安装对应运行库即可（如 Fedora 的 `libasan` / `libubsan`，Debian/Ubuntu 的 `libasan*`）。
 
 ### 5. GDB 常用命令速查
 
-GDB 的启动控制、条件断点与观察点、单步执行、多线程栈帧排查、TUI 分屏以及内置 `help` 常用 10 大命令分类索引已单独整理到 Linux 命令专栏中：
+进入 GDB 排查崩溃现场时，最常用的 7 条急救命令如下：
+
+| 现场命令 | 作用 |
+| :-- | :-- |
+| `bt full` | 打印当前线程完整调用栈及各帧局部变量 |
+| `thread apply all bt` | 打印所有线程调用栈（多线程卡死/崩溃必查） |
+| `frame <n>` | 切换到第 `n` 层栈帧查看上下文 |
+| `info args` / `info locals` | 查看当前栈帧函数参数与局部变量 |
+| `p <expr>` / `p *ptr` | 打印表达式或解引用指针内容 |
+| `list` | 查看当前停驻行前后的源码上下文 |
+| `quit` | 退出 GDB 调试会话 |
+
+完整的启动选项、条件断点与观察点、死锁追踪实操以及内置 `help` 分类索引见 Linux 命令专栏：
 
 {{< article link="/posts/linux-cmd-gdb/" showSummary=true >}}
 
@@ -296,32 +320,42 @@ g++ -std=c++20 -g -O0 -Wall -Wextra -o leak_cpp leak_cpp.cpp
 valgrind --tool=memcheck --leak-check=full --show-leak-kinds=all --track-origins=yes ./leak_cpp
 ```
 
-实测关键报告节选（x86-64 下 `Node` 含 `int` + 4 字节对齐填充 + 8 字节指针，共 16 字节）：
+实测核心汇总（x86-64 下 `Node` 含 `int` + 4 字节对齐填充 + 8 字节指针，共 16 字节）：
 
 ```text
-==64== HEAP SUMMARY:
-==64==     in use at exit: 36 bytes in 3 blocks
-==64==   total heap usage: 4 allocs, 1 frees, 73,764 bytes allocated
-==64==
-==64== 4 bytes in 1 blocks are definitely lost in loss record 1 of 3
-==64==    at 0x4869FAC: operator new(unsigned long) (vg_replace_malloc.c:501)
-==64==    by 0x40117C: main (leak_cpp.cpp:8)
-==64==
-==64== 16 bytes in 1 blocks are indirectly lost in loss record 2 of 3
-==64==    at 0x4869FAC: operator new(unsigned long) (vg_replace_malloc.c:501)
-==64==    by 0x4011BF: main (leak_cpp.cpp:12)
-==64==
-==64== 32 (16 direct, 16 indirect) bytes in 1 blocks are definitely lost in loss record 3 of 3
-==64==    at 0x4869FAC: operator new(unsigned long) (vg_replace_malloc.c:501)
-==64==    by 0x4011A6: main (leak_cpp.cpp:12)
-==64==
 ==64== LEAK SUMMARY:
 ==64==    definitely lost: 20 bytes in 2 blocks
 ==64==    indirectly lost: 16 bytes in 1 blocks
 ==64==      possibly lost: 0 bytes in 0 blocks
 ==64==    still reachable: 0 bytes in 0 blocks
-==64==         suppressed: 0 bytes in 0 blocks
 ```
+
+> [!TIP]- 点击展开 Valgrind 完整调用栈报告（24 行）
+>
+> ```text
+> ==64== HEAP SUMMARY:
+> ==64==     in use at exit: 36 bytes in 3 blocks
+> ==64==   total heap usage: 4 allocs, 1 frees, 73,764 bytes allocated
+> ==64==
+> ==64== 4 bytes in 1 blocks are definitely lost in loss record 1 of 3
+> ==64==    at 0x4869FAC: operator new(unsigned long) (vg_replace_malloc.c:501)
+> ==64==    by 0x40117C: main (leak_cpp.cpp:8)
+> ==64==
+> ==64== 16 bytes in 1 blocks are indirectly lost in loss record 2 of 3
+> ==64==    at 0x4869FAC: operator new(unsigned long) (vg_replace_malloc.c:501)
+> ==64==    by 0x4011BF: main (leak_cpp.cpp:12)
+> ==64==
+> ==64== 32 (16 direct, 16 indirect) bytes in 1 blocks are definitely lost in loss record 3 of 3
+> ==64==    at 0x4869FAC: operator new(unsigned long) (vg_replace_malloc.c:501)
+> ==64==    by 0x4011A6: main (leak_cpp.cpp:12)
+> ==64==
+> ==64== LEAK SUMMARY:
+> ==64==    definitely lost: 20 bytes in 2 blocks
+> ==64==    indirectly lost: 16 bytes in 1 blocks
+> ==64==      possibly lost: 0 bytes in 0 blocks
+> ==64==    still reachable: 0 bytes in 0 blocks
+> ==64==         suppressed: 0 bytes in 0 blocks
+> ```
 
 {{< /tab >}}
 {{< tab label="C 示例（malloc 未 free）" >}}
@@ -492,7 +526,7 @@ Valgrind 在进程退出时会扫描栈、寄存器和全局/静态数据区里�
     <text x="470" y="384" text-anchor="middle" class="t-lbl">堆块 0x5010</text>
     <text x="470" y="402" text-anchor="middle" class="t-sub">可从根指针访问</text>
     <rect x="570" y="356" width="232" height="64" rx="8" class="c-green"/>
-    <text x="686" y="383" text-anchor="middle" class="t-lbl">退出时由 OS 回收页表</text>
+    <text x="686" y="383" text-anchor="middle" class="t-lbl">退出时由 OS 回收内存</text>
     <text x="686" y="404" text-anchor="middle" class="t-sub">若运行期持续增长属逻辑泄漏</text>
   </g>
 </svg>
@@ -508,22 +542,22 @@ Valgrind 依赖动态二进制插桩，通常会把程序拖慢 **10–30 倍**�
 | 工具                         | 原理与接入成本                                              | 运行开销                        | 擅长捕获的问题                              | 适用场景                     |
 | :--------------------------- | :---------------------------------------------------------- | :------------------------------ | :------------------------------------------ | :--------------------------- |
 | **Valgrind Memcheck**        | 动态二进制插桩，免重编，直接 `valgrind ./app`               | 极高（慢 10–30 倍）             | 内存泄漏、未初始化读、越界、UAF             | 本地离线复现、单测与第三方库 |
-| **ASan + LSan**              | 编译期插桩（`-fsanitize=address` 或单独 `-fsanitize=leak`） | 中低（ASan 约 2 倍，LSan 更低） | 堆/栈/全局越界、UAF、双重释放、内存泄漏     | 日常开发联调、CI 自动化门禁  |
-| **jemalloc / tcmalloc 剖析** | 替换或预加载分配器，按采样率记录堆分配栈                    | 低（可常驻生产）                | 长期增长的分配热点、逻辑泄漏（双时刻 diff） | 线上长驻服务、慢泄漏定位     |
-| **eBPF（`bcc/memleak`）**    | 内核态探针追踪 `malloc`/`free` 调用栈                       | 低                              | 无需重启/重编即可观察未释放的分配路径       | 无法停服或不可重编的故障现场 |
+| **ASan + LSan**              | 编译期插桩（`-fsanitize=address` 或单独 `-fsanitize=leak`） | 中低（ASan 约 2 倍，LSan 更低）                    | 堆 / 栈 / 全局越界、UAF、双重释放、内存泄漏   | 日常开发联调、CI 自动化门禁  |
+| **jemalloc / tcmalloc 剖析** | 替换或预加载分配器，按采样率记录堆分配栈                    | 低（可常驻生产）                                   | 长期增长的分配热点、逻辑泄漏（双时刻 diff）   | 线上长驻服务、慢泄漏定位     |
+| **eBPF（`bcc/memleak`）**    | 用户态 `uprobe` / `uretprobe` 追踪 `malloc` / `free` 调用栈 | 中低（超高频分配下陷入内核开销明显，宜限时挂载）   | 无需重启 / 重编即可观察未释放的分配路径       | 无法停服或不可重编的故障现场 |
 
 ---
 
 ## 三、 遇到内存泄漏时的排查流程
 
-排查内存泄漏时，**靠 GDB 打断点逐次跟踪几乎行不通**——真实服务每秒可能发生数万次内存分配，单靠断点既拦不住规模，也分不清当前这一次分配后续会不会被正常释放。更有效的做法是按“确认增长 → 采样拿分配栈 → 审查生命周期 → 补回归测试”四步处理：
+排查内存泄漏时，**靠 GDB 打断点逐次跟踪几乎行不通**：真实服务每秒可能发生数万次内存分配，单靠断点既拦不住规模，也分不清当前这一次分配后续会不会被正常释放。更有效的做法是按“确认增长 → 采样拿分配栈 → 审查生命周期 → 补回归测试”四步处理：
 
 {{< mermaid >}}
 flowchart TB
-    Obs(["观测到内存占用升高"]) --> Verify{"排除正常波动？<br/>检查 VmRSS 趋势与缓存/碎片"}
+    Obs(["观测到内存占用升高"]) --> Verify{"排除正常波动？<br/>检查 VmRSS 趋势与缓存 / 碎片"}
     Verify -->|趋于平稳| NotLeak["可能为正常缓存预热<br/>或分配器空闲块缓存未归还 OS"]
     Verify -->|随负载持续单调上涨| Env{"能否在离线 / 测试<br/>环境稳定复现？"}
-    Env -->|能复现| Local["用 ASan/LSan 或 Valgrind<br/>获取精确泄漏字节数与分配调用栈"]
+    Env -->|能复现| Local["用 ASan / LSan 或 Valgrind<br/>获取精确泄漏字节数与分配调用栈"]
     Env -->|仅线上长驻复现| Prod["jemalloc / tcmalloc 双时刻堆快照做 diff<br/>或 eBPF memleak 抓取未释放热点"]
     Local --> Root["回溯对象所有权与生命周期<br/>定位漏释放 / 循环引用 / 容器无上限"]
     Prod --> Root
@@ -539,18 +573,29 @@ flowchart TB
     class Fix ok
 {{< /mermaid >}}
 
-每一步具体看什么：
+{{< steps >}}
+{{< step number="1" title="先确认是真泄漏，还是分配器缓存" >}}
+用 `ps -o pid,rss,vsz,cmd -p <pid>`、`top` 或定期读取 `/proc/<pid>/status` 中的 `VmRSS`，观察物理常驻内存是否随业务请求持续单调上升。程序调用 `free` / `delete` 后 `VmRSS` 未立刻回落，常是因为 glibc `ptmalloc` 将 `brk` 小块留在空闲链表复用；若持续压测后进入平台期不再涨，往往属于正常缓存水位。
+{{< /step >}}
+{{< step number="2" title="离线可复现时，优先缩短复现路径" >}}
+构造最小复现输入，先跑 `-fsanitize=address,undefined`（Linux 下默认附带 LSan），不方便重编时跑 `valgrind --leak-check=full`，直接拿到“哪一行分配了多少字节、为什么没人释放”。
+{{< /step >}}
+{{< step number="3" title="仅线上长驻服务复现时，做双时刻增量对比（Diff）" >}}
+启动时预加载带剖析功能的 `jemalloc`（若程序未静态链接 `libjemalloc`，需搭配 `LD_PRELOAD`；同时配置 `lg_prof_interval` 按分配增量自动落盘或 `prof_gdump:true` 按峰值落盘，否则只设 `prof:true` 不会定时输出 `.heap` 文件）：
 
-1. **先确认是真泄漏，还是分配器缓存**：
-   - 用 `ps -o pid,rss,vsz,cmd -p <pid>`、`top` 或定期读取 `/proc/<pid>/status` 中的 `VmRSS`，观察物理常驻内存是否随业务请求持续单调上升。
-   - 有时候程序明明调用了 `free` / `delete`，`VmRSS` 却没有立刻回落。这是因为 glibc `ptmalloc` 对通过 `brk` 分配的小块内存往往会先留在空闲链表里复用，而不是立刻归还操作系统（关于 `brk` / `mmap` 分配阈值与堆碎片机制，可对照下方内存管理专题）。如果持续压测一段时间后 `VmRSS` 进入平台期不再增长，往往只是分配器缓存或正常业务缓存水位。
-2. **离线可复现时，优先缩短复现路径**：
-   - 构造最小复现输入，先跑 `-fsanitize=address,undefined`（Linux 下默认附带 LSan），不方便重编时跑 `valgrind --leak-check=full`，直接拿到“哪一行分配了多少字节、为什么没人释放”。
-3. **仅线上长驻服务复现时，做双时刻增量对比（Diff）**：
-   - 启动时预加载带剖析功能的 `jemalloc`（`MALLOC_CONF="prof:true,prof_prefix:jeprof.out"`）或 `tcmalloc`，在内存增长前后间隔 10–30 分钟各抓一份堆快照，用 `jeprof --base=t1.heap ./app t2.heap` 对比增量，增长曲线最陡的调用栈几乎直接指向元凶。
-   - 若服务无法重启替换分配器，可在宿主机使用 `bcc` 工具集里的 `memleak -p <pid>` 采样指定时长内“已分配但未释放”的调用栈。
-4. **修复后把复现用例放进 CI**：
-   - 仅修完当前 Bug 不算收尾，把触发路径写成单元测试并在 CI 中打开 ASan / UBSan，才能避免后续改动重新引入同类泄漏。
+```bash
+LD_PRELOAD=/usr/lib64/libjemalloc.so.2 \
+MALLOC_CONF="prof:true,lg_prof_interval:30,prof_prefix:/tmp/jeprof.out" ./app
+# 间隔 10–30 分钟取两份快照做增量对比
+jeprof --base=/tmp/jeprof.out.t1.heap ./app /tmp/jeprof.out.t2.heap
+```
+
+若服务无法重启替换分配器，可在宿主机限时挂载 `bcc` 的 `memleak -p <pid>` 采样指定时长内“已分配但未释放”的用户态调用栈。
+{{< /step >}}
+{{< step number="4" title="修复后把复现用例放进 CI" >}}
+把触发路径写成单元测试并在 CI 中打开 ASan / UBSan，防止后续改动重新引入同类泄漏。
+{{< /step >}}
+{{< /steps >}}
 
 关于 `malloc` / `brk` / `mmap` 释放策略与堆碎片的底层细节，可参考同专栏另一篇笔记：
 
@@ -562,7 +607,7 @@ flowchart TB
 
 ### 1. 用 RAII 与智能指针取代手工清理
 
-很多内存泄漏并不是开发者忘了写 `delete`，而是函数在维护过程中不断增加 `if (err) return;` 或抛出异常的分支，最终绕过了函数底部的清理语句。与其在每个错误分支里反复手工补 `delete` / `free`，不如把资源所有权交给遵循 **RAII**（Resource Acquisition Is Initialization，资源获取即初始化）的栈上对象——利用 C++ 离开作用域时**无论正常返回还是异常栈展开（Stack Unwinding）都必然调用析构函数**的语言保证，从结构上避免漏释放。
+很多内存泄漏并非忘记写 `delete`，而是函数在维护过程中陆续增加了 `if (err) return;` 或抛异常分支，绕过了底部的清理语句。与其在每个错误分支里反复手工补 `delete` / `free`，不如把资源所有权交给遵循 **RAII**（Resource Acquisition Is Initialization，资源获取即初始化）的栈上对象：只要离开作用域，无论正常返回还是异常栈展开（Stack Unwinding），C++ 都会自动执行析构函数，从结构上杜绝漏释放。
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 352" role="img" aria-label="裸指针在提前返回和异常路径下泄漏与 RAII 自动栈展开释放对比示意图" xmlns="http://www.w3.org/2000/svg">
@@ -630,7 +675,7 @@ flowchart TB
     <rect x="424" y="46" width="378" height="292" rx="10" class="c-panel"/>
     <text x="613" y="72" text-anchor="middle" class="t-head-g">正例：RAII / unique_ptr 自动托管</text>
     <rect x="442" y="88" width="236" height="42" rx="6" class="c-blue"/>
-    <text x="560" y="113" text-anchor="middle" class="t-code">auto buf = make_unique&lt;T&gt;();</text>
+    <text x="560" y="113" text-anchor="middle" class="t-code">std::vector&lt;int&gt; buf(1024);</text>
     <line x1="560" y1="130" x2="560" y2="152" class="line-n" marker-end="url(#dbg3-arr-n)"/>
     <rect x="442" y="156" width="236" height="48" rx="6" class="c-amber"/>
     <text x="560" y="177" text-anchor="middle" class="t-code">if (err) return; / throw</text>
@@ -639,10 +684,10 @@ flowchart TB
     <path d="M678,180 L740,180 L740,251 L682,251" class="line-g" marker-end="url(#dbg3-arr-g)"/>
     <text x="740" y="170" text-anchor="middle" class="t-g">栈展开</text>
     <rect x="442" y="230" width="236" height="42" rx="6" class="c-green"/>
-    <text x="560" y="255" text-anchor="middle" class="t-lbl">自动执行 ~unique_ptr()</text>
+    <text x="560" y="255" text-anchor="middle" class="t-lbl">自动执行 RAII 析构函数</text>
     <line x1="560" y1="272" x2="560" y2="286" class="line-g" marker-end="url(#dbg3-arr-g)"/>
     <rect x="442" y="290" width="342" height="34" rx="6" class="c-green"/>
-    <text x="613" y="311" text-anchor="middle" class="t-lbl">所有出口均自动 delete / fclose，零泄漏</text>
+    <text x="613" y="311" text-anchor="middle" class="t-lbl">所有出口均自动释放内存，零泄漏</text>
   </g>
 </svg>
 </figure>
@@ -671,7 +716,8 @@ struct FileCloser {
 using FilePtr = std::unique_ptr<std::FILE, FileCloser>;
 
 void process_with_raii(const char* path, bool fail_early) {
-    auto buffer = std::make_unique<std::vector<int>>(1024, 0);
+    // 动态数组直接用 std::vector（本身已是 RAII），无需再套一层 unique_ptr；C++14+ 也可用 make_unique<int[]>(1024)
+    std::vector<int> buffer(1024, 0);
     FilePtr fp(std::fopen(path, "r"));
 
     if (fail_early) {
@@ -679,7 +725,7 @@ void process_with_raii(const char* path, bool fail_early) {
     }
 
     if (fp) {
-        std::cout << "已打开文件，缓冲区大小: " << buffer->size() << '\n';
+        std::cout << "已打开文件，缓冲区大小: " << buffer.size() << '\n';
     }
     // 无论是正常返回还是抛异常，栈展开时都会自动释放 buffer 并关闭 fp
 }
@@ -736,7 +782,7 @@ int main() {
 | **分配与释放不配对**     | `new[]` 误用 `delete`、`malloc` 误用 `delete`，跳过元素析构或破坏堆头     | 尽量用 `std::vector` / `std::unique_ptr<T[]>` 替代裸数组分配              |
 | **长生命周期容器无上限** | 全局缓存、回调列表、连接表只插不删，对象仍“可达”但内存持续膨胀           | 为缓存配置容量上限（LRU）或过期时间（TTL）；回调注册表按需注销或存弱引用 |
 
-其中 **`std::shared_ptr` 循环引用** 是初用智能指针最容易踩的坑——明明全程没写裸 `new` / `delete`，两个堆对象却因为互相拉住对方的强引用计数而在作用域结束后成为孤岛：
+其中 **`std::shared_ptr` 循环引用** 是初用智能指针最容易踩的坑：明明全程没写裸 `new` / `delete`，两个堆对象却因为互相拉住对方的强引用计数而在作用域结束后成为孤岛：
 
 <figure class="not-prose my-6">
 <svg class="w-full h-auto" viewBox="0 0 820 330" role="img" aria-label="shared_ptr 循环引用导致强计数永不归零与 weak_ptr 打破环路对比图" xmlns="http://www.w3.org/2000/svg">
@@ -883,9 +929,11 @@ int main() {
 }
 ```
 
-### 3. 日常防漏工程清单
+### 3. 日常防漏工程核查清单
 
-1. **所有权优先用标准容器与智能指针**：默认用 `std::vector`、`std::string`、`std::unique_ptr`；确需共享所有权再用 `std::shared_ptr`，双向引用立刻配 `std::weak_ptr`。
-2. **拉高编译告警**：开发与 CI 默认打开 `-Wall -Wextra`（按需加 `-Wnon-virtual-dtor` 检查虚析构遗漏），把低级隐患拦在编译期。
-3. **测试阶段常驻 Sanitizers**：单元测试常态开启 `-fsanitize=address,undefined`；关键模块发布前补跑一轮 Valgrind Memcheck。
-4. **线上提前留好观测与事后入口**：生产构建保留分离的 `.debug` 符号归档、确认 `LimitCORE` 与磁盘配额策略、对长驻服务监控 `VmRSS` 趋势并在异常上涨时接入低开销堆剖析。
+发版或 Code Review 前可按以下条目逐项核对：
+
+- [ ] **所有权优先用标准容器与智能指针**：默认用 `std::vector`、`std::string`、`std::unique_ptr`；确需共享所有权再用 `std::shared_ptr`，双向引用立刻配 `std::weak_ptr`。
+- [ ] **拉高编译告警**：开发与 CI 默认打开 `-Wall -Wextra -Wnon-virtual-dtor`，把漏写虚析构等隐患拦在编译期。
+- [ ] **测试阶段常驻 Sanitizers**：单元测试常态开启 `-fsanitize=address,undefined`；关键模块发布前补跑一轮 Valgrind Memcheck。
+- [ ] **线上提前留好观测与事后入口**：生产构建保留分离的 `.debug` 符号归档、确认 `LimitCORE` 与磁盘配额策略、对长驻服务监控 `VmRSS` 趋势并在异常上涨时接入低开销堆剖析。

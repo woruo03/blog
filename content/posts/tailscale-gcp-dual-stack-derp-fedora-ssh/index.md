@@ -1,7 +1,7 @@
 ---
 title: "Tailscale + GCP 双栈自建 DERP：远程 SSH 连接家里 Fedora 实战"
 date: 2026-11-28
-lastmod: 2026-11-29
+lastmod: 2026-12-10
 description: "记录使用 Tailscale 搭配 GCP 双栈 e2-micro 自建 DERP 远程 SSH 连接家里 Fedora 的过程，涵盖方案选型、底层原理、UDP GRO 网卡调优、acme.sh 双栈签证书、Docker 鉴权部署、Mihomo TUN 共存与 SELinux 排坑。"
 summary: "从方案选型、WireGuard 与 DERP 机制，到 GCP 双栈 DERP 部署、UDP GRO 优化、Fedora 原生 sshd 加固与 Clash/Mihomo TUN 共存的实战笔记。"
 tags:
@@ -23,7 +23,7 @@ showTableOfContents: true
 showZenMode: true
 ---
 
-家里放了一台 Fedora 台式机，出门在外需要用笔记本或手机通过 SSH 连回家。手头正好有一台公网云服务器（本文以 GCP `e2-micro` 双栈 Debian 12 为例）和一个自有域名，因此采用 Tailscale 搭配自建双栈 DERP 的方案。
+家里放了一台 {{< badge >}}Fedora 45{{< /badge >}} 台式机，出门在外需要用笔记本或手机通过 SSH 连回家。手头正好有一台公网云服务器（本文以 GCP `e2-micro` {{< badge >}}Debian 12{{< /badge >}} 为例）和一个自有域名，因此采用 Tailscale 搭配 {{< badge >}}Docker{{< /badge >}} 自建 {{< badge >}}双栈 DERP{{< /badge >}} 的方案。
 
 本文记录这套方案的选型依据、底层工作原理、GCP 服务端部署（包含 Linux 网卡 UDP GRO 持久化优化、双栈自动续期证书与防白嫖鉴权），以及 Fedora 客户端与 Mihomo TUN 共存、SELinux 排坑和链路实测结果。文中隐私信息已做脱敏处理，实操时请将 `derp.example.com`、`you@example.com`、`<你的公网IPv4>`、`<你的公网IPv6前缀>`、`<你的Fedora用户名>` 与 `<Fedora_Tailscale_IP>` 替换为实际值。
 
@@ -66,7 +66,7 @@ showZenMode: true
     .ts1 { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; }
     .ts1 .t-head  { font-size: 14.5px; font-weight: 700; fill: rgb(var(--color-neutral-800)); }
     .ts1 .t-lbl   { font-size: 13px; font-weight: 600; fill: rgb(var(--color-neutral-800)); }
-    .ts1 .t-sub   { font-size: 11.5px; fill: rgb(var(--color-neutral-500)); }
+    .ts1 .t-sub   { font-size: 12px; fill: rgb(var(--color-neutral-500)); }
     .ts1 .t-g     { font-size: 12.5px; font-weight: 700; fill: #059669; }
     .ts1 .t-v     { font-size: 12px; font-weight: 600; fill: #7c3aed; }
     .ts1 .t-a     { font-size: 12px; font-weight: 600; fill: #d97706; }
@@ -99,8 +99,8 @@ showZenMode: true
   </style>
   <defs>
     <marker id="ts1-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#10b981"/></marker>
-    <marker id="ts1-arr-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="rgb(var(--color-neutral-400))"/></marker>
-    <marker id="ts1-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#f59e0b"/></marker>
+    <marker id="ts1-arr-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="rgb(var(--color-neutral-400))"/></marker>
+    <marker id="ts1-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#f59e0b"/></marker>
     <marker id="ts1-arr-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 z" fill="#8b5cf6"/></marker>
   </defs>
   <g class="ts1">
@@ -118,8 +118,8 @@ showZenMode: true
     <rect x="266" y="132" width="288" height="62" rx="8" class="c-muted"/>
     <text x="410" y="158" text-anchor="middle" class="t-head">Tailscale 控制面（协调服务器）</text>
     <text x="410" y="179" text-anchor="middle" class="t-sub">分发节点公钥与公网坐标</text>
-    <path d="M188,98 L188,163 L262,163" class="line-n" marker-end="url(#ts1-arr-n)"/>
-    <path d="M632,98 L632,163 L558,163" class="line-n" marker-end="url(#ts1-arr-n)"/>
+    <path d="M188,104 L188,163 L260,163" class="line-n" marker-start="url(#ts1-arr-n)" marker-end="url(#ts1-arr-n)"/>
+    <path d="M632,104 L632,163 L560,163" class="line-n" marker-start="url(#ts1-arr-n)" marker-end="url(#ts1-arr-n)"/>
     <text x="225" y="153" text-anchor="middle" class="t-sub">交换公钥</text>
     <text x="595" y="153" text-anchor="middle" class="t-sub">交换公钥</text>
     <rect x="196" y="220" width="428" height="156" rx="10" class="c-panel"/>
@@ -130,8 +130,8 @@ showZenMode: true
     <rect x="216" y="314" width="388" height="50" rx="6" class="c-violet"/>
     <text x="410" y="336" text-anchor="middle" class="t-lbl">自建 derper（TCP 12345 TLS）</text>
     <text x="410" y="354" text-anchor="middle" class="t-sub">公钥鉴权防白嫖 · 盲转 WireGuard 密文</text>
-    <path d="M126,98 L126,281 L212,281" class="line-a" marker-end="url(#ts1-arr-a)"/>
-    <path d="M694,98 L694,281 L608,281" class="line-a" marker-end="url(#ts1-arr-a)"/>
+    <path d="M126,104 L126,281 L210,281" class="line-a" marker-start="url(#ts1-arr-a)" marker-end="url(#ts1-arr-a)"/>
+    <path d="M694,104 L694,281 L610,281" class="line-a" marker-start="url(#ts1-arr-a)" marker-end="url(#ts1-arr-a)"/>
     <text x="166" y="271" text-anchor="middle" class="t-a">NAT 探测</text>
     <text x="654" y="271" text-anchor="middle" class="t-a">NAT 探测</text>
     <path d="M68,104 L68,339 L210,339" class="line-v" marker-start="url(#ts1-arr-v)" marker-end="url(#ts1-arr-v)"/>
@@ -164,7 +164,7 @@ showZenMode: true
 > [!WARNING]
 > **GCP 外部 IPv4 计费提醒**（参考 [Google Cloud VPC 网络定价文档](https://cloud.google.com/vpc/network-pricing)）
 >
-> - **运行中外部 IPv4**：无论静态还是临时，均按 `$0.005 / 小时` 计费（一个月约 `$3.60 ~ $3.65`）。
+> - **运行中外部 IPv4**：无论静态还是临时，均按 `$0.005 / 小时` 计费（按每月 720 ~ 744 小时计约 `$3.60 ~ $3.72`）。
 > - **闲置静态 IPv4**：虚拟机停止或删除后若未释放该静态 IP，会触发 `$0.010 / 小时` 的闲置费率，不再使用实例时务必同步释放。
 > - **免费部分**：内部静态/临时 IP（把内网 IP 固定成静态不会收费或带来副作用）以及外部 IPv6 均免费。
 
@@ -174,7 +174,7 @@ showZenMode: true
 - `tcp:12345`：自定义的 DERP HTTPS 中继端口（避开默认 `443`）。
 - `udp:3478`：STUN 服务端口，用于 NAT 穿透探测与延迟测速。
 
-依据 [Google Cloud VPC 防火墙规则文档](https://docs.cloud.google.com/firewall/docs/using-firewalls)，单条规则不能同时混写 IPv4 和 IPv6 来源网段，双栈环境需要拆成两条规则创建：
+依据 [Google Cloud VPC 防火墙规则文档](https://cloud.google.com/vpc/docs/using-firewalls)，单条规则不能同时混写 IPv4 和 IPv6 来源网段，双栈环境需要拆成两条规则创建：
 
 ```bash
 # IPv4 入站放行（将 --network 替换为你的实际 VPC 名称，如 default 或 vpc-ipv6）
@@ -263,13 +263,14 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now tailscale-udp-gro.service
 ```
 
-验证是否生效（将 `<网卡名>` 替换为实际网卡，如 `ens4`）：
+验证服务状态与网卡特性是否生效（将 `<网卡名>` 替换为实际网卡，如 `ens4`）：
 
 ```bash
+systemctl status tailscale-udp-gro.service --no-pager
 ethtool -k <网卡名> | grep -E 'rx-udp-gro-forwarding|rx-gro-list'
 ```
 
-预期输出中应包含 `rx-udp-gro-forwarding: on` 与 `rx-gro-list: off`。
+预期输出中应包含 `rx-udp-gro-forwarding: on` 与 `rx-gro-list: off`（若个别老旧网卡驱动不支持 `rx-gro-list` 开关，在脚本里只保留 `rx-udp-gro-forwarding on` 即可）。
 
 ### 3. 宿主机安装 Tailscale（客户端鉴权前置）
 
@@ -298,14 +299,14 @@ apt update && apt install -y socat cron
 systemctl enable --now cron
 
 # 2. 安装 acme.sh 并切换默认 CA 为 Let's Encrypt
-curl https://get.acme.sh | sh -s email=you@example.com
+curl -fsSL https://get.acme.sh | sh -s email=you@example.com
 /root/.acme.sh/acme.sh --set-default-ca --server letsencrypt
 
 # 3. 临时借用 80 端口签发双栈证书
 /root/.acme.sh/acme.sh --issue -d derp.example.com --standalone --listen-v6
 
 # 4. 安装证书（derper 严格要求文件名为 <域名>.crt 和 <域名>.key）
-# --reloadcmd 加 || true 是为了避免首次安装时 derper 容器尚未创建导致命令报错退出，后续每 60 天续期会自动重启容器
+# 首次安装时 derper 容器尚未创建，临时加 || true 避免报错退出；待第 5 步容器运行后建议重跑一次不带 || true 的命令，防止后续续期静默吞错
 mkdir -p /opt/derp/certs
 /root/.acme.sh/acme.sh --install-cert -d derp.example.com \
   --fullchain-file /opt/derp/certs/derp.example.com.crt \
@@ -355,7 +356,7 @@ sudo docker logs --tail 30 derper
 sudo ss -tulnp | grep -E '12345|3478'
 ```
 
-日志中出现下面两行，且 `ss` 输出显示 `derper` 同时监听 `*:12345`（TCP）与 `*:3478`（UDP），即说明服务端运行正常：
+日志中出现下面两行，且 `ss` 输出显示 `derper` 同时监听 `*:12345`（或 `[::]:12345`，TCP）与 `*:3478`（或 `[::]:3478`，UDP），即说明服务端运行正常：
 
 ```text
 STUN server listening on [::]:3478
@@ -402,6 +403,7 @@ derper: serving on :12345 with TLS
 配置说明：
 
 - `RegionID`：Tailscale 规定自定义区域编号范围为 `900~999`。
+- `HostName` 与静态 IP：如果服务器拥有固定双栈 IP，也可在节点对象中显式补充 `"IPv4"` 与 `"IPv6"` 字段，避免客户端本地 DNS 异常或被污染时找不到自建 DERP。
 - `OmitDefaultRegions`：设为 `true` 会屏蔽官方 DERP，强制只走自己的 GCP 节点；设为 `false` 则保留官方全球节点并按延迟择优兜底。
 - 本文 Fedora 端走原生 `sshd`（原因见下一节），因此 ACL 里不额外添加 `"ssh"` 规则块；如果后续在其他未开启 SELinux 的节点上需要使用 Tailscale 内置 SSH，再按需补充即可。
 
@@ -416,23 +418,38 @@ derper: serving on :12345 with TLS
 
 Fedora 自带仓库虽然收录了 `tailscale`，但打包版本通常会滞后于 [Tailscale 官方软件源](https://pkgs.tailscale.com/stable/) 的最新版（例如实测时 Fedora 源停在 `1.102.5`，官方源已发布 `1.104.7`）。如果直接从 Fedora 自带源安装，系统里没有 `/etc/yum.repos.d/tailscale.repo`，后续运行 `sudo tailscale update` 会报 `no such file or directory`，而 `sudo dnf upgrade tailscale` 也只会检查 Fedora 源并提示 `Nothing to do.`。
 
-更省事的做法是先添加 Tailscale 官方 Fedora 源（直接用 `tee` 写入可避开 DNF4 与 DNF5 的 `config-manager` 参数差异），再安装并启动：
+更省事的做法是先添加 Tailscale 官方 Fedora 源（直接用 `tee` 写入可避开 DNF4 与 DNF5 的 `config-manager` 参数差异），按当前系统状态选择对应命令：
 
+{{< tabs >}}
+{{< tab label="全新安装（推荐）" >}}
 ```bash
 # 1. 添加 Tailscale 官方 Fedora 源
 curl -fsSL https://pkgs.tailscale.com/stable/fedora/tailscale.repo \
   | sudo tee /etc/yum.repos.d/tailscale.repo > /dev/null
 
-# 2. 刷新元数据并安装 Tailscale
-# 如果此前已从 Fedora 自带源装过旧版本，将 install 改为 upgrade：sudo dnf upgrade --refresh tailscale
+# 2. 刷新元数据并安装启动
 sudo dnf install -y --refresh tailscale
 sudo systemctl enable --now tailscaled
 sudo tailscale up --accept-dns=false
 ```
+{{< /tab >}}
+{{< tab label="从 Fedora 自带源迁移升级" >}}
+```bash
+# 1. 补齐官方仓库文件
+curl -fsSL https://pkgs.tailscale.com/stable/fedora/tailscale.repo \
+  | sudo tee /etc/yum.repos.d/tailscale.repo > /dev/null
+
+# 2. 直接升级并重启守护进程（无需重新跑 tailscale up）
+sudo dnf upgrade -y --refresh tailscale
+sudo systemctl restart tailscaled
+tailscale status
+```
+
+升级过程若提示 `Failed to set unit properties on tailscale-systray.service: Unit tailscale-systray.service not found.`，这是未启用系统托盘图标服务导致的无害提示，不影响 `tailscaled` 运行。
+{{< /tab >}}
+{{< /tabs >}}
 
 打开终端打印的授权链接登录账号。以后只要 `/etc/yum.repos.d/tailscale.repo` 在，执行 `sudo dnf upgrade` 或 `sudo tailscale update` 都可以跟进官方最新版；升级完可以跑一次 `tailscale version` 确认版本号。
-
-如果此前是从 Fedora 自带源安装再切到官方包升级，RPM 脚本可能会输出 `Failed to set unit properties on tailscale-systray.service: Unit tailscale-systray.service not found.`。这是未启用系统托盘图标服务导致的无害提示，不影响 `tailscaled` 核心守护进程；升级完成后执行 `sudo systemctl restart tailscaled` 并用 `tailscale status` 核对状态即可，不必重新跑 `tailscale up`。
 
 > [!TIP]
 >
@@ -449,48 +466,53 @@ sudo tailscale up --accept-dns=false
 
 解决方法分三步：
 
-1. **Tailscale 侧关闭 DNS 接管**：
+{{< steps >}}
+{{< step number="1" title="Tailscale 侧关闭 DNS 接管" >}}
+```bash
+sudo tailscale set --accept-dns=false
+```
 
-    ```bash
-    sudo tailscale set --accept-dns=false
-    ```
+执行后系统 DNS 统一交由 Clash Verge Rev 管理，不影响 Tailscale 组网和 `100.x.y.z` 互通（只是无法直接使用 MagicDNS 短主机名，用 IP 或 `~/.ssh/config` 别名替代即可）。
+{{< /step >}}
+{{< step number="2" title="在 Mihomo 配置（或全局扩展 Merge）中补充三处规则" >}}
+合并到对应区块，不要重复定义同名顶级键：
 
-    执行后系统 DNS 统一交由 Clash Verge Rev 管理，不影响 Tailscale 组网和 `100.x.y.z` 互通（只是无法直接使用 MagicDNS 短主机名，用 IP 或 `~/.ssh/config` 别名替代即可）。
+```yaml
+dns:
+    fake-ip-filter:
+        # 避免自建 DERP 与 Tailscale 控制面域名被解析成 198.18.x.x 假 IP
+        - "derp.example.com"
+        - "+.ts.net"
+        - "+.tailscale.com"
+        - "+.tailscale.io"
 
-2. **在 Mihomo 配置（或 Clash Verge Rev 的全局扩展配置 Merge）中补充三处规则**，合并到对应区块，不要重复定义同名顶级键：
+tun:
+    # 排除 Tailscale IPv4 CGNAT 与 IPv6 ULA 网段，防止 strict-route 劫持内网流量
+    route-exclude-address:
+        - 100.64.0.0/10
+        - fd7a:115c:a1e0::/48
 
-    ```yaml
-    dns:
-        fake-ip-filter:
-            # 避免自建 DERP 与 Tailscale 控制面域名被解析成 198.18.x.x 假 IP
-            - "derp.example.com"
-            - "+.ts.net"
-            - "+.tailscale.com"
-            - "+.tailscale.io"
+rules:
+    # 放在顶部私有规则区，让自建 DERP/STUN 与内网流量直连
+    # 注意：+.tailscale.com / +.tailscale.io 故意不写 DIRECT，让控制面走末尾 PROXY 在国内网络下更稳定
+    - DOMAIN,derp.example.com,DIRECT
+    - DOMAIN-SUFFIX,ts.net,DIRECT
+    - IP-CIDR,<你的公网IPv4>/32,DIRECT,no-resolve
+    - IP-CIDR6,<你的公网IPv6前缀>/96,DIRECT,no-resolve
+    - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+    - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+```
+{{< /step >}}
+{{< step number="3" title="重载配置并清理 DNS 缓存验证" >}}
+保存并重载 Clash Verge Rev 后，如果此前已经缓存过假 IP，先清理系统 DNS 缓存再重启 `tailscaled`：
 
-    tun:
-        # 排除 Tailscale IPv4 CGNAT 与 IPv6 ULA 网段，防止 strict-route 劫持内网流量
-        route-exclude-address:
-            - 100.64.0.0/10
-            - fd7a:115c:a1e0::/48
-
-    rules:
-        # 放在顶部私有规则区，避免直连 DERP/STUN 与内网流量落入末尾 MATCH,PROXY
-        - DOMAIN,derp.example.com,DIRECT
-        - DOMAIN-SUFFIX,ts.net,DIRECT
-        - IP-CIDR,<你的公网IPv4>/32,DIRECT,no-resolve
-        - IP-CIDR6,<你的公网IPv6前缀>/96,DIRECT,no-resolve
-        - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
-        - IP-CIDR6,fc00::/7,DIRECT,no-resolve
-    ```
-
-3. **重载配置并清缓存验证**：保存并重载 Clash Verge Rev 后，如果此前已经缓存过假 IP，先清理系统 DNS 缓存再重启 `tailscaled`：
-
-    ```bash
-    sudo resolvectl flush-caches
-    sudo systemctl restart tailscaled
-    tailscale status
-    ```
+```bash
+sudo resolvectl flush-caches
+sudo systemctl restart tailscaled
+tailscale status
+```
+{{< /step >}}
+{{< /steps >}}
 
 ### 3. 绕开 SELinux 拦截：关闭 Tailscale SSH，改用原生 `sshd` 并加固
 
@@ -522,14 +544,18 @@ Host fedora
     User <你的Fedora用户名>
 ```
 
-确认通过 `ssh fedora` 免密登录成功后，在 Fedora 的 `/etc/ssh/sshd_config` 中禁用密码登录和 root 登录，再平滑重载服务：
-
-```text
-PasswordAuthentication no
-PermitRootLogin no
-```
+确认通过 `ssh fedora` 免密登录成功后，在 Fedora 上禁用密码登录、键盘交互认证与 root 登录。注意 Fedora 默认 `/etc/ssh/sshd_config` 顶部通过 `Include /etc/ssh/sshd_config.d/*.conf` 加载配置，而 OpenSSH 遵循 **first-match-wins（先出现先生效）** 原则，因此应写入低序号 drop-in 文件并用 `sshd -T` 核验最终生效值，而不是直接改主文件末尾：
 
 ```bash
+sudo tee /etc/ssh/sshd_config.d/10-hardening.conf > /dev/null << 'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+
+# 检查语法并核对实际生效配置
+sudo sshd -t
+sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
 sudo systemctl reload sshd
 ```
 
@@ -542,8 +568,10 @@ sudo systemctl reload sshd
 在本地客户端依次执行以下三条命令做端到端验收：
 
 ```bash
-# 1. 验证域名直达源站 IP、TCP 12345 连通且 TLS 证书有效
-curl -vk --connect-timeout 5 https://derp.example.com:12345/
+# 1. 验证域名直达源站 IP、TCP 12345 连通且 TLS 证书有效（不要加 -k，否则会跳过证书校验）
+curl -v --connect-timeout 5 https://derp.example.com:12345/
+# 若本机支持 IPv6，可再跑一条强制 IPv6 验证
+curl -6 -v --connect-timeout 5 https://derp.example.com:12345/
 
 # 2. 查看本机 NAT 类型、IPv6 状态与自建 DERP 延迟
 tailscale netcheck
@@ -572,7 +600,7 @@ sudo tailscale debug derp gcp
 rwnx_rx_scanu_start_cfm rwnx_hw->scan_request is NULL!!
 ```
 
-临时规避方法是关闭 NetworkManager 的 Wi-Fi 扫描随机 MAC，长期则建议改插网线或更换 Linux 内核原生免驱的 Intel AX200 / AX210 网卡：
+临时规避方法是关闭 NetworkManager 的 Wi-Fi 扫描随机 MAC（注意这会在扫描周边热点时暴露真实硬件 MAC，仅作 AIC8800 驱动缺陷的临时规避），长期则建议改插网线或更换 Linux 内核原生免驱的 Intel AX200 / AX210 网卡：
 
 ```bash
 sudo tee /etc/NetworkManager/conf.d/wifi-no-rand-mac.conf << 'EOF'
@@ -634,6 +662,12 @@ sudo systemctl restart NetworkManager
 | `sudo tailscale debug derp gcp`        | 诊断自建 DERP 节点的 TLS 与 STUN 连通性                                      |
 | `tailscale file cp <文件> <主机名>:`   | 通过 Taildrop 在自有设备间直接传文件                                         |
 
+验证服务端监听端口与 HTTPS 证书链路时，常用的 `ss` 与 `curl` 排查方法可参考：
+
+{{< article link="/posts/linux-cmd-ss/" showSummary=true >}}
+
+{{< article link="/posts/linux-cmd-curl/" showSummary=true >}}
+
 ---
 
 ## 参考资料
@@ -643,6 +677,6 @@ sudo systemctl restart NetworkManager
 - [Tailscale Performance Best Practices](https://tailscale.com/docs/reference/best-practices/performance)
 - [Tailscale Blog: Surpassing 10Gb/s over Tailscale (Linux UDP GRO)](https://tailscale.com/blog/quic-udp-throughput)
 - [Google Cloud VPC 网络定价文档](https://cloud.google.com/vpc/network-pricing)
-- [Google Cloud VPC 防火墙规则文档](https://docs.cloud.google.com/firewall/docs/using-firewalls)
+- [Google Cloud VPC 防火墙规则文档](https://cloud.google.com/vpc/docs/using-firewalls)
 - [Let's Encrypt IPv6 支持文档](https://letsencrypt.org/docs/ipv6-support/)
 - [fredliang/derper Docker 镜像](https://hub.docker.com/r/fredliang/derper)

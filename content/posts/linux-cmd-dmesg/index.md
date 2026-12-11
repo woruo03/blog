@@ -1,7 +1,7 @@
 ---
 title: "dmesg 命令指南"
 date: 2026-11-30
-lastmod: 2026-11-30
+lastmod: 2026-12-10
 description: "Linux 内核日志工具 dmesg 的常用场景与命令速查，涵盖 OOM Killer 强杀定位、段错误排查、硬件驱动故障诊断，以及环形缓冲区机制与时间偏移注意事项。"
 summary: "dmesg 命令指南：梳理内核环形缓冲区工作原理、常用过滤参数、OOM 与驱动排查实战，以及与 journalctl -k 的分工边界。"
 tags: ["Linux", "命令行", "内核日志", "问题排查"]
@@ -15,6 +15,8 @@ showZenMode: true
 ---
 
 `dmesg`（display message）用于读取和控制 Linux 内核的环形缓冲区（Kernel Ring Buffer）日志。当用户态进程悄无声息地被系统杀掉、硬件设备插上没反应、或者内核模块加载失败时，`dmesg` 往往是最直接的线索。
+
+{{< badge >}}util-linux{{< /badge >}} {{< badge >}}Kernel Ring Buffer{{< /badge >}}
 
 ---
 
@@ -119,15 +121,32 @@ showZenMode: true
 
 ## 二、 最常用的命令速查
 
+`dmesg` 的短选项同样支持合并连写（如 `-wT` 等价于 `-w -T`），先熟悉各个单选项的作用再组合使用。
+
+### 1. 常用单个选项
+
+| 选项                          | 作用说明                                           | 单选项最简示例                         |
+| :---------------------------- | :------------------------------------------------- | :------------------------------------- |
+| `-T` / `--ctime`              | 将开机秒数换算为人类可读的日期时间                 | `sudo dmesg -T`                        |
+| `-H` / `--human`              | 启用彩色高亮、易读时间增量并自动送入 `less` 分页   | `sudo dmesg -H`                        |
+| `-w` / `--follow`             | 先输出历史缓冲，再持续等待并实时输出新内核日志     | `sudo dmesg -w`                        |
+| `-W` / `--follow-new`         | 跳过已有历史缓冲，只实时等待并输出新产生的内核日志 | `sudo dmesg -W`                        |
+| `-l` / `--level <级别列表>`   | 只显示指定严重级别（如 `err,warn,crit`）的日志     | `sudo dmesg -l err,warn`               |
+| `-k` / `--kernel`             | 只看纯内核消息，排除用户态写入 `/dev/kmsg` 的记录  | `sudo dmesg -k`                        |
+| `-u` / `--userspace`          | 只看用户态写入内核日志缓冲区的消息                 | `sudo dmesg -u`                        |
+| `-f` / `--facility <来源>`    | 按设施分类过滤（如 `kern`、`daemon`）              | `sudo dmesg -f kern`                   |
+| `-x` / `--decode`             | 在行首解码打印每条日志的设施名与严重级别           | `sudo dmesg -x`                        |
+| `-C` / `--clear`              | 清空当前环形缓冲区（不影响已写入 `journald` 的日志） | `sudo dmesg -C`                        |
+
+### 2. 高频组合速查
+
 | 常用命令                                        | 作用                                       | 典型场景                         |
 | :---------------------------------------------- | :----------------------------------------- | :------------------------------- |
-| `dmesg -T`                                      | 将开机秒数换算为可读日期时间               | 对齐业务日志核查故障发生时刻     |
-| `dmesg -H`（或 `dmesg -TH`）                    | 启用彩色与分页（`less`）的人类友好格式     | 浏览大量内核输出                 |
-| `dmesg -wT`                                     | 类似 `tail -f` 实时滚动输出新内核日志      | 热插拔 USB / 加载驱动时实时盯梢  |
-| `dmesg -T -l err,crit,alert,emerg`              | 只显示错误及以上级别日志                   | 过滤刷屏信息，直奔严重报错       |
-| `dmesg -T \| grep -iE 'oom\|killed\|segfault'`  | 关键词检索 OOM 强杀与段错误记录            | 服务异常消失或崩溃时的第一轮排查 |
-| `dmesg -k` / `dmesg --facility=kern`            | 只看纯内核消息（排除用户态写入 `/dev/kmsg`） | 聚焦内核与驱动本身的输出         |
-| `sudo dmesg -C`                                 | 清空当前环形缓冲区（不影响已落盘 journal） | 复现单次驱动操作前清屏降噪       |
+| `sudo dmesg -HT`                                | 彩色分页（`-H`）并显式覆盖回绝对日期时间（`-T` 须在 `-H` 之后[^1]） | 浏览大量历史内核输出             |
+| `sudo dmesg -WT`                                | 跳过历史刷屏，带可读时间戳只看新产生的内核日志 | 热插拔 USB / 加载驱动时实时盯梢  |
+| `sudo dmesg -T -l err,crit,alert,emerg`         | 带时间戳只看错误及以上级别日志             | 过滤刷屏信息，直奔严重报错       |
+| `sudo dmesg -T \| grep -iE 'oom\|killed\|segfault'` | 关键词检索 OOM 强杀与段错误记录        | 服务异常消失或崩溃时的第一轮排查 |
+| `sudo dmesg -wT -l warn,err,crit`               | 实时监控内核告警与错误消息                 | 重载驱动模块时紧盯固件加载报错   |
 
 ---
 
@@ -135,10 +154,10 @@ showZenMode: true
 
 ### 1. 排查进程被 OOM Killer 静默杀掉
 
-当程序被 OOM Killer 以 `SIGKILL (9)` 终止时，不会生成 Core Dump，也不会打印应用层异常，只能从内核日志确认：
+当程序被 OOM Killer 以 `SIGKILL (9)` 终止时，不会生成 Core Dump，也不会打印应用层异常，通常最直接的确认方式是查内核日志（或 `journalctl -k`）：
 
 ```bash
-sudo dmesg -T | grep -iE 'out of memory|killed process|oom-killer' -A 2 -B 2
+sudo dmesg -T | grep -iE -C 2 'out of memory|killed process|oom-killer'
 ```
 
 典型关键行如下：
@@ -152,17 +171,44 @@ sudo dmesg -T | grep -iE 'out of memory|killed process|oom-killer' -A 2 -B 2
 - **`anon-rss`**：该进程实际占用的匿名物理内存（堆、栈等），通常是定位内存暴涨最核心的指标；
 - **`total-vm`**：虚拟地址空间总量（包含未实际分配物理页的映射，不必直接等同于实际耗尽的内存）。
 
-### 2. 插拔硬件或加载驱动时实时监控
+### 2. 插拔硬件或加载驱动时实时监控（`dmesg` vs `journalctl -k`）
 
-排查无线网卡、蓝牙或外设固件缺失时，开一个终端盯住 `dmesg -wT`，在另一个终端重新加载内核模块：
+排查无线网卡、蓝牙或外设固件缺失时，开一个终端盯住新内核日志，在另一个终端重新加载内核模块：
 
+{{< tabs >}}
+{{< tab label="dmesg 实时盯梢（轻量、不依赖 systemd）" >}}
 ```bash
-# 终端 1：实时跟踪内核消息并过滤 error / warning
-sudo dmesg -wT -l warn,err,crit
+# 终端 1：只看新产生的 warning / error 及以上日志（-W 跳过历史刷屏）
+sudo dmesg -WT -l warn,err,crit
 
 # 终端 2：卸载并重新加载目标驱动模块，观察终端 1 的固件或设备加载报错
 sudo modprobe -r <驱动模块名> && sudo modprobe <驱动模块名>
 ```
+{{< /tab >}}
+{{< tab label="journalctl -k 实时盯梢（休眠后时间轴仍准）" >}}
+```bash
+# 终端 1：跟踪内核日志并按 warning 及以上过滤
+sudo journalctl -k -f -p warning
+
+# 需要跨重启回溯上一次开机前的驱动或 OOM 报错时：
+sudo journalctl -k -b -1 -p err --no-pager
+```
+{{< /tab >}}
+{{< /tabs >}}
+
+> [!TIP]- 展开查看 `-l` 支持的 8 个 syslog 严重级别（从高到低）
+> | 数值 | 级别缩写 | 常见含义 |
+> | :--: | :-- | :-- |
+> | `0` | `emerg` | 系统不可用（Kernel Panic 级别） |
+> | `1` | `alert` | 必须立即人工干预 |
+> | `2` | `crit` | 严重错误（硬件或核心子系统故障） |
+> | `3` | `err` | 一般错误（驱动加载失败、I/O 报错） |
+> | `4` | `warn` | 告警信息（降级运行、固件回退） |
+> | `5` | `notice` | 正常但值得注意的事件 |
+> | `6` | `info` | 常规启动与状态信息 |
+> | `7` | `debug` | 调试级详细输出 |
+>
+> 日常排障用 `-l err,warn` 就能过滤掉绝大多数无关刷屏。
 
 ---
 
@@ -172,10 +218,20 @@ sudo modprobe -r <驱动模块名> && sudo modprobe <驱动模块名>
 > **`dmesg -T` 的时间戳在系统休眠（Suspend/Resume）后可能产生漂移。**
 > `dmesg --help` 本身也明确提示 `--ctime (may be inaccurate!)`，因为它是用开机时刻加上单调时钟偏移推算的。如果笔记本合盖休眠过，或者需要把日志精确对齐到秒级业务时间，应改用 `journalctl -k`。
 
-1. **普通用户执行报 `Operation not permitted`**：多数现代 Linux 发行版默认将 `kernel.dmesg_restrict` 设为 `1`，禁止非特权用户读取内核日志；排查时直接加 `sudo dmesg`，无需为此降低系统安全配置。
-2. **重启机器后旧日志会彻底丢失**：环形缓冲区完全驻留在内存中。遇到机器死机重启后想查“重启前发生了什么”，不要看 `dmesg`，改用 `journalctl -k -b -1`。
-3. **日志级别缩写参考**：`-l` 支持的 8 个 syslog 级别从高到低依次是 `emerg`、`alert`、`crit`、`err`、`warn`、`notice`、`info`、`debug`，日常排障用 `-l err,warn` 就能过滤掉绝大多数无关信息。如需结合崩溃信号与 Core Dump 做完整排查，可继续阅读 [C++ 问题排查专题](/posts/cpp-troubleshooting/)。
+{{< accordion mode="collapse" separated="true" >}}
+{{< accordionItem title="1. 普通用户执行报 Operation not permitted" open="true" >}}
+多数现代 Linux 发行版默认将 `kernel.dmesg_restrict` 设为 `1`，禁止非特权用户读取内核日志；排查时直接加 `sudo dmesg`，无需为此降低系统安全配置。
+{{< /accordionItem >}}
+{{< accordionItem title="2. 重启机器后旧日志会彻底丢失" >}}
+环形缓冲区完全驻留在内存中。遇到机器死机重启后想查“重启前发生了什么”，不要看 `dmesg`，改用 `journalctl -k -b -1`。
+{{< /accordionItem >}}
+{{< accordionItem title="3. 为什么 dmesg -TH 出来的不是绝对时间？" >}}
+在 `util-linux` 的 `dmesg` 实现中，`-H`（`--human`）隐含启用 `--reltime`（相对时间增量），且后出现的时间格式参数会覆盖前者。写 `-TH` 时 `-H` 会把 `-T` 盖掉；需要同时启用彩色分页与绝对日期时间时，应把 `-T` 放在 `-H` 后面，写成 `sudo dmesg -HT`。
+{{< /accordionItem >}}
+{{< /accordion >}}
 
-需要精确时间戳或跨重启回溯内核日志时，配套查看：
+如需结合崩溃信号与 Core Dump 做完整排查，可继续阅读 [C++ 问题排查专题](/posts/cpp-troubleshooting/)；需要精确时间戳或跨重启回溯内核日志时，配套查看：
 
 {{< article link="/posts/linux-cmd-journalctl/" showSummary=true >}}
+
+[^1]: 参见 `util-linux` `dmesg(1)`：`--human`（`-H`）会启用彩色、分页与 `--reltime`，并按命令行先后顺序覆盖此前的时间格式选项，因此需要绝对时间配彩色分页时应使用 `-HT`（或 `-H --ctime`）。
