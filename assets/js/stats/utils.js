@@ -4,11 +4,18 @@
 const numFormat = new Intl.NumberFormat();
 const statCleanupTimers = new WeakMap();
 const reducedMotionMq =
-    typeof window.matchMedia === "function"
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
         ? window.matchMedia("(prefers-reduced-motion: reduce)")
         : null;
 
-export const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+let cachedSubtleDurMs = null;
+
+export const isLocal =
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1" ||
+    location.hostname === "[::1]" ||
+    location.hostname === "::1" ||
+    location.hostname.endsWith(".localhost");
 
 export const isBot =
     Boolean(navigator.webdriver) ||
@@ -39,46 +46,53 @@ export function getStorage(key) {
 export function setStorage(key, val) {
     try {
         localStorage.setItem(key, val);
-    } catch (_) {}
+        return true;
+    } catch (_) {
+        return false;
+    }
 }
 
 export function removeStorage(key) {
     try {
         localStorage.removeItem(key);
-    } catch (_) {}
+        return true;
+    } catch (_) {
+        return false;
+    }
 }
 
 // 博主免记模式（Admin Bypass）：访问携带 ?admin=1 或 ?admin=0 切换持久化免记标记
 export function resolveAdminBypass() {
     try {
-        const adminParam = new URLSearchParams(window.location.search).get(
-            "admin",
-        );
-        if (adminParam === "1") {
-            setStorage("blog_admin_bypass", "true");
-            console.info(
-                "[Stats] 博主免记模式已激活：当前设备的所有浏览将不再计入统计与写入。",
+        if (window.location.search.includes("admin=")) {
+            const adminParam = new URLSearchParams(window.location.search).get(
+                "admin",
             );
-        } else if (adminParam === "0") {
-            removeStorage("blog_admin_bypass");
-            console.info("[Stats] 博主免记模式已停用。");
+            if (adminParam === "1") {
+                setStorage("blog_admin_bypass", "true");
+                console.info(
+                    "[Stats] 博主免记模式已激活：当前设备的所有浏览将不再计入统计与写入。",
+                );
+            } else if (adminParam === "0") {
+                removeStorage("blog_admin_bypass");
+                console.info("[Stats] 博主免记模式已停用。");
+            }
         }
     } catch (_) {}
     return getStorage("blog_admin_bypass") === "true";
 }
 
+// 存储不可用时返回空字符串，交由后端回退至 ipHash 并保留 GET 响应 CDN 缓存能力
 export function getVisitorId() {
     let vid = getStorage("blog_vid");
-    if (!vid) {
-        vid =
-            typeof crypto !== "undefined" && crypto.randomUUID
-                ? crypto.randomUUID()
-                : "v_" +
-                  Math.random().toString(36).slice(2) +
-                  Date.now().toString(36);
-        setStorage("blog_vid", vid);
-    }
-    return vid;
+    if (vid) return vid;
+    vid =
+        typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : "v_" +
+              Math.random().toString(36).slice(2) +
+              Date.now().toString(36);
+    return setStorage("blog_vid", vid) ? vid : "";
 }
 
 export function formatNum(n) {
@@ -113,14 +127,24 @@ export function unpulse(el, text, { animate = false, dir = 1 } = {}) {
         return;
     }
 
-    const sameLength = prev.length === text.length;
+    const prevChars = [...prev];
+    const nextChars = [...text];
+    const sameLength = prevChars.length === nextChars.length;
+
+    if (cachedSubtleDurMs === null) {
+        cachedSubtleDurMs = parseCssMs(
+            getComputedStyle(el).getPropertyValue("--subtle-dur"),
+            300,
+        );
+    }
+
     el.classList.add("t-subtle-number");
     el.style.setProperty("--subtle-dir", dir >= 0 ? "1" : "-1");
     el.classList.remove("is-animating");
     el.replaceChildren();
 
-    [...text].forEach((ch, i) => {
-        if (sameLength && prev[i] === ch) {
+    nextChars.forEach((ch, i) => {
+        if (sameLength && prevChars[i] === ch) {
             el.append(ch);
             return;
         }
@@ -130,7 +154,7 @@ export function unpulse(el, text, { animate = false, dir = 1 } = {}) {
             const oldSpan = document.createElement("span");
             oldSpan.className = "t-subtle-old";
             oldSpan.setAttribute("aria-hidden", "true");
-            oldSpan.textContent = prev[i];
+            oldSpan.textContent = prevChars[i];
             slot.appendChild(oldSpan);
         }
         const freshSpan = document.createElement("span");
@@ -144,16 +168,12 @@ export function unpulse(el, text, { animate = false, dir = 1 } = {}) {
     void el.offsetHeight;
     el.classList.add("is-animating");
 
-    const dur = parseCssMs(
-        getComputedStyle(el).getPropertyValue("--subtle-dur"),
-        300,
-    );
     statCleanupTimers.set(
         el,
         window.setTimeout(() => {
             el.classList.remove("is-animating");
             el.textContent = text;
-        }, dur + 40),
+        }, cachedSubtleDurMs + 40),
     );
 }
 

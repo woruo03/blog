@@ -1,13 +1,13 @@
 {{ define "main" }}
   {{ .Scratch.Set "scope" "single" }}
   {{ $isArticle := partial "functions/is-article.html" . }}
-  {{ $showReadingProgress := cond (isset .Params "showreadingprogress") .Params.showReadingProgress (and $isArticle (site.Params.article.showReadingProgress | default false)) }}
+  {{ $showReadingProgress := cond (isset .Params "showreadingprogress") (eq .Params.showReadingProgress true) (and $isArticle (site.Params.article.showReadingProgress | default false)) }}
   {{ if $showReadingProgress }}
     {{ partial "reading-progress.html" . }}
   {{ end }}
   <article>
     {{/* Hero */}}
-    {{ if .Params.showHero | default (site.Params.article.showHero | default false) }}
+    {{ if partial "functions/page-bool.html" (dict "page" . "key" "showHero" "section" "article") }}
       {{ $heroStyle := printf "hero/%s.html" (.Params.heroStyle | default site.Params.article.heroStyle) }}
       {{ if templates.Exists (printf "partials/%s" $heroStyle) }}
         {{ partial $heroStyle . }}
@@ -18,7 +18,7 @@
 
     {{/* Header */}}
     <header id="single_header" class="mt-5 max-w-prose">
-      {{ if .Params.showBreadcrumbs | default (site.Params.article.showBreadcrumbs | default false) }}
+      {{ if partial "functions/page-bool.html" (dict "page" . "key" "showBreadcrumbs" "section" "article") }}
         {{ partial "breadcrumbs.html" . }}
       {{ end }}
       <div class="flex flex-wrap items-center gap-3 mt-0">
@@ -28,8 +28,8 @@
         {{ if and .Draft site.Params.article.showDraftLabel }}
           {{ partial "meta/draft-badge.html" (dict "size" "md") }}
         {{ end }}
-        {{ if or .Params.showZenMode (and site.Params.article.showZenMode (ne .Params.showZenMode false)) }}
-          <div class="inline-flex items-center">
+        {{ if partial "functions/page-bool.html" (dict "page" . "key" "showZenMode" "section" "article") }}
+          <div class="hidden lg:block">
             {{ partial "meta/zen-mode.html" . }}
           </div>
         {{ end }}
@@ -37,14 +37,14 @@
       <div class="mt-1 mb-6 text-base text-neutral-500 dark:text-neutral-400 print:hidden">
         {{ partial "article-meta/basic.html" (dict "context" . "scope" "single") }}
       </div>
-      {{ if not (.Params.showAuthorBottom | default (site.Params.article.showAuthorBottom | default false)) }}
+      {{ if not (partial "functions/page-bool.html" (dict "page" . "key" "showAuthorBottom" "section" "article")) }}
         {{ template "SingleAuthor" . }}
       {{ end }}
     </header>
 
     {{/* Body */}}
     <section class="flex flex-col max-w-full mt-0 prose dark:prose-invert lg:flex-row">
-      {{ $enableToc := .Params.showTableOfContents | default (site.Params.article.showTableOfContents | default false) }}
+      {{ $enableToc := partial "functions/page-bool.html" (dict "page" . "key" "showTableOfContents" "section" "article") }}
       {{ $showToc := and $enableToc (in .TableOfContents "<ul") }}
       {{ $isFixedHeader := or (hasPrefix site.Params.header.layout "fixed") (eq site.Params.header.layout "floating") }}
       {{ if $showToc }}
@@ -60,11 +60,11 @@
         <div class="article-content max-w-prose mb-20">
           {{ .Content }}
         </div>
-        {{ if .Params.showAuthorBottom | default (site.Params.article.showAuthorBottom | default false) }}
+        {{ if partial "functions/page-bool.html" (dict "page" . "key" "showAuthorBottom" "section" "article") }}
           {{ template "SingleAuthor" . }}
         {{ end }}
         {{ partial "sharing-links.html" . }}
-        {{ $showRelated := cond (isset .Params "showrelatedcontent") .Params.showRelatedContent (and $isArticle (site.Params.article.showRelatedContent | default false)) }}
+        {{ $showRelated := cond (isset .Params "showrelatedcontent") (eq .Params.showRelatedContent true) (and $isArticle (site.Params.article.showRelatedContent | default false)) }}
         {{ if $showRelated }}
           {{ partial "related.html" . }}
         {{ end }}
@@ -83,7 +83,7 @@
   {{ $authorsData := hugo.Data.authors }}
   {{ $baseURL := printf "%s/" (strings.TrimRight "/" site.BaseURL) }}
   {{ $hasAuthor := false }}
-  {{ $isAuthorBottom := .Params.showAuthorBottom | default (site.Params.article.showAuthorBottom | default false) }}
+  {{ $isAuthorBottom := partial "functions/page-bool.html" (dict "page" . "key" "showAuthorBottom" "section" "article") }}
 
   {{ if .Page.Params.authors }}
     {{ range $author := .Page.Params.authors }}
@@ -93,7 +93,7 @@
         {{ partial "author-extra.html" (dict "context" $ "data" . "link" $finalLink) }}
       {{ end }}
     {{ end }}
-  {{ else if .Params.showAuthor | default (site.Params.article.showAuthor | default true) }}
+  {{ else if partial "functions/page-bool.html" (dict "page" . "key" "showAuthor" "section" "article" "default" true) }}
     {{ $hasAuthor = true }}
     {{ partial "author.html" . }}
   {{ end }}

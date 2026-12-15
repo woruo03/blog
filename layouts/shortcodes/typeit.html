@@ -7,26 +7,50 @@
   {{- end -}}
 {{- end -}}
 
+{{- $rawSpeed := .Get "speed" -}}
+{{- $rawDeleteSpeed := .Get "deleteSpeed" -}}
+{{- $rawLifeLike := .Get "lifeLike" -}}
+{{- $rawStartDelay := .Get "startDelay" -}}
+{{- $rawBreakLines := .Get "breakLines" -}}
+{{- $rawWaitUntilVisible := .Get "waitUntilVisible" -}}
+{{- $rawLoop := .Get "loop" -}}
+{{- $rawPause := .Get "pause" -}}
+{{- if or (eq $rawPause nil) (eq (printf "%v" $rawPause) "") }}{{ $rawPause = .Get "nextStringDelay" }}{{ end -}}
+{{- $rawDelayBetween := .Get "delayBetween" -}}
+{{- $rawRandomLines := .Get "randomLines" -}}
+
 {{- $cfg := dict
   "strings" $content
-  "speed" (int (.Get "speed" | default 50))
-  "deleteSpeed" (int (.Get "deleteSpeed" | default 25))
-  "lifeLike" (ne (printf "%v" (.Get "lifeLike" | default true)) "false")
-  "startDelay" (int (.Get "startDelay" | default 200))
-  "breakLines" (eq (printf "%v" (.Get "breakLines" | default false)) "true")
-  "waitUntilVisible" (ne (printf "%v" (.Get "waitUntilVisible" | default true)) "false")
-  "loop" (ne (printf "%v" (.Get "loop" | default true)) "false")
-  "pause" (int (.Get "pause" | default (.Get "nextStringDelay" | default 2500)))
-  "delayBetween" (int (.Get "delayBetween" | default 200))
-  "randomLines" (eq (printf "%v" (.Get "randomLines" | default false)) "true")
+  "speed" (cond (and (ne $rawSpeed nil) (ne (printf "%v" $rawSpeed) "")) (int $rawSpeed) 50)
+  "deleteSpeed" (cond (and (ne $rawDeleteSpeed nil) (ne (printf "%v" $rawDeleteSpeed) "")) (int $rawDeleteSpeed) 25)
+  "lifeLike" (cond (and (ne $rawLifeLike nil) (ne (printf "%v" $rawLifeLike) "")) (ne (printf "%v" $rawLifeLike) "false") true)
+  "startDelay" (cond (and (ne $rawStartDelay nil) (ne (printf "%v" $rawStartDelay) "")) (int $rawStartDelay) 200)
+  "breakLines" (cond (and (ne $rawBreakLines nil) (ne (printf "%v" $rawBreakLines) "")) (eq (printf "%v" $rawBreakLines) "true") false)
+  "waitUntilVisible" (cond (and (ne $rawWaitUntilVisible nil) (ne (printf "%v" $rawWaitUntilVisible) "")) (ne (printf "%v" $rawWaitUntilVisible) "false") true)
+  "loop" (cond (and (ne $rawLoop nil) (ne (printf "%v" $rawLoop) "")) (ne (printf "%v" $rawLoop) "false") true)
+  "pause" (cond (and (ne $rawPause nil) (ne (printf "%v" $rawPause) "")) (int $rawPause) 2500)
+  "delayBetween" (cond (and (ne $rawDelayBetween nil) (ne (printf "%v" $rawDelayBetween) "")) (int $rawDelayBetween) 200)
+  "randomLines" (cond (and (ne $rawRandomLines nil) (ne (printf "%v" $rawRandomLines) "")) (eq (printf "%v" $rawRandomLines) "true") false)
 -}}
 {{- $initialString := .Get "initialString" | default "" -}}
 {{- $tag := .Get "tag" | default "div" -}}
+{{- $isHeading := in (slice "h1" "h2" "h3" "h4" "h5" "h6") (lower $tag) -}}
+{{- $fallbackText := "" -}}
+{{- if and $isHeading (eq $initialString "") (gt (len $content) 0) -}}
+  {{- $fallbackText = index $content 0 -}}
+{{- end -}}
 {{- $id := printf "typeit-%s" (partial "functions/uid.html" .) -}}
 {{- $attrs := printf `id="%s"` ($id | htmlEscape) -}}
 {{- with .Get "class" -}}
   {{- $attrs = printf `%s class="%s"` $attrs (. | htmlEscape) -}}
 {{- end -}}
 {{- $attrs = printf `%s data-typeit="%s"` $attrs ($cfg | jsonify | htmlEscape) -}}
+{{- if $fallbackText -}}
+  {{- $attrs = printf `%s aria-label="%s"` $attrs ($fallbackText | htmlEscape) -}}
+{{- end -}}
+{{- $innerHtml := $initialString -}}
+{{- if $fallbackText -}}
+  {{- $innerHtml = printf `<noscript>%s</noscript>` ($fallbackText | htmlEscape) -}}
+{{- end -}}
 
-{{ printf `<%s %s>%s</%s>` $tag $attrs $initialString $tag | safeHTML }}
+{{ printf `<%s %s>%s</%s>` $tag $attrs $innerHtml $tag | safeHTML }}

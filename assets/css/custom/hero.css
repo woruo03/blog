@@ -6,16 +6,19 @@
     display: none;
 }
 
-html[data-hero-bg="off"] #hero,
-html[data-hero-bg="off"] #hero-background,
-html[data-hero-bg="off"] #background-blur,
+html[data-hero-bg="off"] :is(#hero, #hero-background, #background-blur),
 html:is([data-hero-banner="basic"], [data-hero-banner="big"]) #hero {
-    display: none !important;
+    display: none;
 }
 
 .bf-hero-bg-img {
     opacity: var(--bf-hero-bg-opacity, 0.5);
-    transition: opacity var(--duration-quick) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .bf-hero-bg-img {
+        transition: opacity var(--duration-quick) var(--ease-out);
+    }
 }
 
 /* 封面裁剪焦点：由 front matter imagePosition / imagePositionMobile 注入的 CSS 变量驱动 */
@@ -67,13 +70,13 @@ html[data-hero-banner="basic"] .bf-hero-banner__frame {
     border-radius: 0.75rem;
 }
 
-@media (min-width: 853px) {
+@media (width >= 853px) {
     html[data-hero-banner="basic"] .bf-hero-banner__frame {
         height: 14rem;
     }
 }
 
-@media (min-width: 1024px) {
+@media (width >= 1024px) {
     html[data-hero-banner="basic"] .bf-hero-banner__frame {
         height: 18rem;
     }
@@ -83,7 +86,7 @@ html[data-hero-banner="basic"] .bf-hero-banner__frame {
 html[data-hero-banner="big"] .bf-hero-banner__frame {
     width: 100%;
     aspect-ratio: var(--bf-hero-aspect, 16 / 9);
-    max-height: 50vh;
+    max-height: 50dvh;
     overflow: hidden;
     border-radius: 0.75rem;
 }
@@ -99,32 +102,22 @@ html[data-hero-banner="big"] .bf-hero-banner__caption {
     }
 }
 
-/* 现代原生 CSS Scroll-Driven Animation：合成层驱动背景渐隐 */
-@supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
-    @keyframes bf-hero-scroll-fade {
-        from {
-            opacity: 1;
+/* 现代原生 CSS Scroll-Driven Animation：仅在 no-preference 下于合成层驱动背景渐隐 */
+@media (prefers-reduced-motion: no-preference) {
+    @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+        @keyframes bf-hero-scroll-fade {
+            from {
+                opacity: 1;
+            }
+            to {
+                opacity: 0;
+            }
         }
-        to {
-            opacity: 0;
-        }
-    }
 
-    #hero-background[data-scroll-fade="true"] {
-        animation: bf-hero-scroll-fade auto linear both;
-        animation-timeline: scroll(root block);
-        animation-range: 0px 500px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
         #hero-background[data-scroll-fade="true"] {
-            animation-range: 0px 250px;
+            animation: bf-hero-scroll-fade auto linear both;
+            animation-timeline: scroll(root block);
+            animation-range: 0px var(--bf-hero-fade-dist, 500px);
         }
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .bf-hero-bg-img {
-        transition: none;
     }
 }

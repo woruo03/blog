@@ -1,12 +1,12 @@
-{{/* 专注阅读按钮：aria 与设置面板状态同步由 zen-mode-sync.js 合并进 zen-mode.bundle.js 处理 */}}
+{{/* 专注阅读按钮：由 article.bundle.js 内的 zen-mode-sync.js 统一接管切换与设置面板同步 */}}
 <button
   type="button"
   id="zen-mode-button"
   aria-pressed="false"
-  class="inline-flex items-center text-neutral-400 dark:text-neutral-500 cursor-pointer align-middle text-2xl select-none rounded p-1 bg-transparent border-0"
+  class="hidden lg:block text-neutral-400 dark:text-neutral-500 cursor-pointer align-middle text-2xl select-none rounded p-1 bg-transparent border-0"
   title="{{ i18n "article.zen_mode_title.enable" }}"
   data-title-i18n-disable="{{ i18n "article.zen_mode_title.enable" }}"
   data-title-i18n-enable="{{ i18n "article.zen_mode_title.disable" }}"
-  aria-label="{{ i18n "article.zen_mode_title.enable" }}">
-  <span class="inline-block">{{ partial "icon.html" "expand" }}</span>
+  aria-label="{{ i18n "article.zen_mode_title.enable" | default "专注阅读" }}">
+  <span class="block">{{ partial "icon.html" "expand" }}</span>
 </button>

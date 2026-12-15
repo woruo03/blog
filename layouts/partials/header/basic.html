@@ -38,16 +38,20 @@
     </div>
   </div>
 </div>
+{{ if .Site.Params.enableA11y | default false }}
+  {{ partial "header/components/a11y.html" (dict "part" "dialog") }}
+{{ end }}
 
 {{ if .Site.Menus.subnavigation }}
-  <nav id="main-menu" aria-label="{{ i18n "nav.main_menu" }}">
+  <nav id="subnavigation-menu" aria-label="{{ i18n "nav.subnavigation" | default "副导航菜单" }}">
     <div
       class="main-menu flex pb-3 flex-col items-end justify-between md:justify-start space-x-3 {{ if .Site.Params.Logo }}
         -mt-[15px]
       {{ end }}">
       <div class="hidden md:flex items-center space-x-5">
         {{ range .Site.Menus.subnavigation }}
-          {{- $isActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
+          {{- $urlTrim := strings.TrimRight "/" .URL -}}
+          {{- $isActive := and $highlight (ne .URL "") (or (eq .URL $currentPath) (strings.HasPrefix $currentPath (printf "%s/page/" $urlTrim))) -}}
           <a
             href="{{ .URL }}"
             {{ if or (strings.HasPrefix .URL "http:") (strings.HasPrefix .URL "https:") }}

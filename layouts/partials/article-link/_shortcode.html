@@ -1,10 +1,75 @@
-{{/* Used by article shortcode */}}
-{{- $target := .target -}}
-{{- partial "article-link/_row-base.html" (dict
-  "page" $target
-  "articleClass" "article-link--shortcode"
-  "showCards" site.Params.list.showCards
-  "cardPadding" "p-4 pt-2"
-  "showSummary" (.showSummary | default $target.Params.showSummary | default site.Params.list.showSummary | default false)
-  "compactSummary" (.compactSummary | default $target.Params.compactSummary | default false)
-) -}}
+{{/* Used by article shortcode (folded from _row-base.html) */}}
+{{- $page := .target -}}
+{{- $showCards := site.Params.list.showCards | default false -}}
+{{- $constrainItemsWidth := site.Params.list.constrainItemsWidth | default false -}}
+{{- $showSummary := cond (ne .showSummary nil) (eq .showSummary true) (partial "functions/page-bool.html" (dict "page" $page "key" "showSummary" "section" "list")) -}}
+{{- $compactSummary := cond (ne .compactSummary nil) (eq .compactSummary true) (partial "functions/page-bool.html" (dict "page" $page "key" "compactSummary")) -}}
+
+{{- $cardClasses := "flex flex-col md:flex-row relative" -}}
+{{- $imgWrapperClasses := "" -}}
+{{- $cardContentClasses := "" -}}
+{{- if $showCards -}}
+  {{- $cardClasses = printf "%s bf-row-card overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-600" $cardClasses -}}
+  {{- $cardContentClasses = "p-4 pt-2" -}}
+{{- else -}}
+  {{- $imgWrapperClasses = "thumbnail-shadow md:mr-7" -}}
+  {{- $cardContentClasses = "mt-3 md:mt-0" -}}
+{{- end -}}
+{{- if $constrainItemsWidth -}}
+  {{- $cardClasses = printf "%s max-w-prose" $cardClasses -}}
+{{- end -}}
+
+{{- $featureImageHover := partial "functions/page-bool.html" (dict "page" $page "key" "featureImageHover" "section" "list") -}}
+{{- $featureImagePosition := $page.Params.imagePositionFeature | default $page.Params.imagePosition | default site.Params.imagePositionFeature | default site.Params.imagePosition -}}
+{{- $featuredURL := partial "functions/card-feature-image.html" $page -}}
+
+<article class="article-link--shortcode group {{ $cardClasses }}">
+  {{ with $featuredURL }}
+    <div class="flex-none relative overflow-hidden {{ $imgWrapperClasses }} thumbnail">
+      <img
+        src="{{ . }}"
+        alt="{{ $page.Title }}"
+        loading="lazy"
+        decoding="async"
+        fetchpriority="low"
+        class="nozoom not-prose absolute inset-0 h-full w-full object-cover{{ if $featureImageHover }} bf-card-thumb-img--hover{{ end }}"
+        {{ with $featureImagePosition }}style="object-position: {{ . | safeCSS }};"{{ end }} />
+    </div>
+  {{ end }}
+  <div class="{{ $cardContentClasses }}">
+    <header class="bf-article-link-header text-start text-xl font-semibold">
+      <a
+        {{ with $page.Params.externalUrl }}
+          href="{{ . }}" target="_blank" rel="external noopener noreferrer"
+        {{ else }}
+          href="{{ $page.RelPermalink }}"
+        {{ end }}
+        class="not-prose before:absolute before:inset-0 decoration-primary-500 dark:text-neutral text-xl font-bold text-neutral-800 hover:underline hover:underline-offset-2">
+        <h3>
+          {{ $page.Title | emojify }}
+          {{ if $page.Params.externalUrl }}
+            <span class="cursor-default align-top text-xs text-neutral-400 dark:text-neutral-500">
+              <span class="rtl:hidden">&#8599;</span>
+              <span class="ltr:hidden">&#8598;</span>
+            </span>
+          {{ end }}
+        </h3>
+      </a>
+      {{ if and $page.Draft site.Params.article.showDraftLabel }}
+        {{ partial "meta/draft-badge.html" (dict "size" "sm") }}
+      {{ end }}
+      {{ if templates.Exists "partials/extend-article-link.html" }}
+        {{ partial "extend-article-link.html" $page }}
+      {{ end }}
+    </header>
+    <div class="text-sm text-neutral-500 dark:text-neutral-400">
+      {{ partial "article-meta/basic.html" $page }}
+    </div>
+    {{ if $showSummary }}
+      <div
+        class="article-link__summary prose dark:prose-invert max-w-fit mt-1{{ if $compactSummary }} line-clamp-3{{ end }}">
+        {{ $page.Summary | plainify }}
+      </div>
+    {{ end }}
+  </div>
+</article>

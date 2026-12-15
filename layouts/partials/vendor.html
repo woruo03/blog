@@ -15,21 +15,14 @@
     data-mermaid-integrity="{{ $mermaidJS.Data.Integrity }}"></script>
 {{ end }}
 
-{{/* Chart */}}
-{{ if .Page.HasShortcode "chart" }}
-  {{ $chartLib := resources.Get "lib/chart/chart.min.js" }}
-  {{ $chartConfig := resources.Get "js/chart.js" | resources.Minify }}
-  {{ $chartJS := slice $chartLib $chartConfig | resources.Concat "js/chart.bundle.js" | resources.Fingerprint $alg }}
-  <script defer fetchpriority="low" src="{{ $chartJS.RelPermalink }}" integrity="{{ $chartJS.Data.Integrity }}"></script>
-{{ end }}
-
-{{/* KaTeX */}}
+{{/* KaTeX: 核心库、auto-render 与触发器合并为按需单一指纹包 */}}
 {{ if .Page.HasShortcode "katex" }}
   {{ $katexCSS := resources.Get "lib/katex/katex.min.css" | resources.Fingerprint $alg }}
   <link rel="stylesheet" href="{{ $katexCSS.RelPermalink }}" integrity="{{ $katexCSS.Data.Integrity }}">
   {{ $katexLib := resources.Get "lib/katex/katex.min.js" }}
   {{ $katexRenderLib := resources.Get "lib/katex/auto-render.min.js" }}
-  {{ $katexJS := slice $katexLib $katexRenderLib | resources.Concat "js/katex.bundle.js" | resources.Fingerprint $alg }}
+  {{ $katexInit := resources.Get "js/katex-render.js" | resources.Minify }}
+  {{ $katexJS := slice $katexLib $katexRenderLib $katexInit | resources.Concat "js/katex.bundle.js" | resources.Fingerprint $alg }}
   <script defer src="{{ $katexJS.RelPermalink }}" integrity="{{ $katexJS.Data.Integrity }}" id="katex-render"></script>
   {{- range resources.Match "lib/katex/fonts/*" -}}
     {{- .Publish -}}
@@ -44,57 +37,9 @@
   <script defer src="{{ $typeitBundle.RelPermalink }}" integrity="{{ $typeitBundle.Data.Integrity }}"></script>
 {{ end }}
 
-{{/* Packery */}}
-{{ if .Page.HasShortcode "gallery" }}
-  {{ $galleryCSS := resources.Get "css/components/gallery.css" | resources.Fingerprint $alg }}
-  <link rel="stylesheet" href="{{ $galleryCSS.RelPermalink }}" integrity="{{ $galleryCSS.Data.Integrity }}">
-  {{ $packeryLib := resources.Get "lib/packery/packery.pkgd.min.js" | resources.Fingerprint $alg }}
-  <script defer fetchpriority="low" src="{{ $packeryLib.RelPermalink }}" integrity="{{ $packeryLib.Data.Integrity }}"></script>
-  {{ $jsShortcodeGallery := resources.Get "js/shortcodes/gallery.js" | resources.Minify | resources.Fingerprint $alg }}
-  <script defer fetchpriority="low" src="{{ $jsShortcodeGallery.RelPermalink }}" integrity="{{ $jsShortcodeGallery.Data.Integrity }}"></script>
-{{ end }}
-
-{{/* tw-elements */}}
-{{ if or (.Page.HasShortcode "carousel") (.Page.HasShortcode "timeline") }}
-  {{ $carouselCSS := resources.Get "css/components/carousel.css" | resources.Fingerprint $alg }}
-  <link rel="stylesheet" href="{{ $carouselCSS.RelPermalink }}" integrity="{{ $carouselCSS.Data.Integrity }}">
-  {{ $twelementsLib := resources.Get "lib/tw-elements/index.min.js" | resources.Fingerprint $alg }}
-  <script defer fetchpriority="low" src="{{ $twelementsLib.RelPermalink }}" integrity="{{ $twelementsLib.Data.Integrity }}"></script>
-{{ end }}
-
-{{/* youtubeLite */}}
-{{ if .Page.HasShortcode "youtubeLite" }}
-  {{ $youtubeLiteCSS := resources.Get "lib/lite-youtube-embed/lite-yt-embed.css" | resources.Fingerprint $alg }}
-  <link rel="stylesheet" href="{{ $youtubeLiteCSS.RelPermalink }}" integrity="{{ $youtubeLiteCSS.Data.Integrity }}">
-  {{ $youtubeLiteLib := resources.Get "lib/lite-youtube-embed/lite-yt-embed.js" | resources.Fingerprint $alg }}
-  <script defer fetchpriority="low" src="{{ $youtubeLiteLib.RelPermalink }}" integrity="{{ $youtubeLiteLib.Data.Integrity }}"></script>
-{{ end }}
-
-{{/* Repo cards */}}
-{{ $hasRepoCards := false }}
-{{ range slice "codeberg" "forgejo" "gitea" "github" "hugging-face" }}
-  {{ if $.Page.HasShortcode . }}
-    {{ $hasRepoCards = true }}
-  {{ end }}
-{{ end }}
-
-{{ if $hasRepoCards }}
-  {{ $cssRules := slice
-    ".language-dot[data-language=\"default\"] { background-color: #0077b6; }"
-    ".language-dot[data-language=\"model\"] { background-color: #ff6b35; }"
-  }}
-  {{ range $lang, $color := hugo.Data.repoColors }}
-    {{ if $color }}
-      {{ $cssRules = $cssRules | append (printf ".language-dot[data-language=\"%s\"] { background-color: %s; }" $lang $color) }}
-    {{ end }}
-  {{ end }}
-  {{ $repoCardCSS := resources.FromString "css/repo-cards.css" (delimit $cssRules "\n") | minify | resources.Fingerprint $alg }}
-  <link rel="stylesheet" href="{{ $repoCardCSS.RelPermalink }}" integrity="{{ $repoCardCSS.Data.Integrity }}">
-{{ end }}
-
 {{/* tabs */}}
 {{ if .Page.HasShortcode "tabs" }}
   {{ with resources.Get "js/shortcodes/tabs.js" | minify | resources.Fingerprint $alg }}
-    <script defer src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous"></script>
+    <script defer src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
   {{ end }}
 {{ end }}

@@ -1,6 +1,7 @@
 // assets/js/a11y/index.js
-// 阅读与外观设置控制面板入口（由 Hugo js.Build 打包为单一指纹文件 js/a11y.bundle.js）
+// 阅读与外观设置控制面板（单一响应式 #a11y-panel）
 
+import { onDomReady } from "../shared/top-layer.js";
 import {
     FEATURE_KEYS,
     FEATURES,
@@ -8,74 +9,75 @@ import {
     applyInitialRootState,
     fontSizeToNumber,
     getSettings,
+    isArticlePage,
     persistSettings,
     reloadSettingsFromStorage,
     resetAllSettings,
-    setFontSizeChangeHook,
 } from "./settings.js";
 import {
-    bindPanelLifecycle,
+    bindSettingsDialog,
     repositionOpenPopovers,
-    setupViewportSync,
     supportsAnchorPosition,
 } from "./dialog.js";
 
-const panels = [];
 const toKebab = (key) => key.replace(/([A-Z])/g, "-$1").toLowerCase();
 
-setFontSizeChangeHook(() => {
-    if (!supportsAnchorPosition) {
-        window.requestAnimationFrame(repositionOpenPopovers);
+let panelControls = null;
+let panelSegment = null;
+let hasUnpersistedRange = false;
+let resetAnnouncementNonce = 0;
+
+function syncControl(key, value) {
+    const ctrl = panelControls?.[key];
+    if (!ctrl) return;
+
+    if (key === "heroBanner") {
+        ctrl.radios.forEach((radio) => {
+            radio.checked = radio.value === value;
+        });
+        return;
     }
-});
 
-function syncControls(key, value) {
-    panels.forEach((entry) => {
-        const ctrl = entry.controls[key];
-        if (!ctrl) return;
+    if (key === "heroBgOpacity" || key === "fontSize") {
+        const isFont = key === "fontSize";
+        const num = isFont ? fontSizeToNumber(value) : value;
+        const defaultLabel = ctrl.input.dataset.defaultLabel || "默认";
+        const text = isFont
+            ? value === "default"
+                ? `${defaultLabel} (16px)`
+                : value
+            : `${value}%`;
+        ctrl.input.value = String(num);
+        ctrl.input.style.setProperty("--control-value", String(num));
+        ctrl.input.setAttribute("aria-valuetext", text);
+        if (ctrl.output) ctrl.output.textContent = text;
+        return;
+    }
 
-        if (key === "heroBanner") {
-            ctrl.radios.forEach((radio) => {
-                radio.checked = radio.value === value;
-            });
-            return;
-        }
+    if (ctrl.input?.tagName === "SELECT") {
+        if (ctrl.input.value !== value) ctrl.input.value = value;
+        return;
+    }
 
-        if (key === "heroBgOpacity" || key === "fontSize") {
-            const isFont = key === "fontSize";
-            const num = isFont ? fontSizeToNumber(value) : value;
-            const defaultLabel = ctrl.input.dataset.defaultLabel || "默认";
-            const text = isFont
-                ? value === "default"
-                    ? `${defaultLabel} (16px)`
-                    : value
-                : `${value}%`;
-            ctrl.input.value = String(num);
-            ctrl.input.style.setProperty("--control-value", String(num));
-            ctrl.input.setAttribute("aria-valuetext", text);
-            if (ctrl.output) ctrl.output.textContent = text;
-            return;
-        }
+    if (ctrl.input?.type === "checkbox") {
+        ctrl.input.checked = Boolean(value);
+    }
 
-        if (ctrl.input?.tagName === "SELECT") {
-            if (ctrl.input.value !== value) ctrl.input.value = value;
-            return;
-        }
-
-        if (ctrl.input?.type === "checkbox") {
-            ctrl.input.checked = Boolean(value);
-        }
-
-        if (key === "heroBg") {
-            const opacityCtrl = entry.controls.heroBgOpacity;
-            if (opacityCtrl?.input) opacityCtrl.input.disabled = !value;
-        }
-    });
+    if (key === "heroBg") {
+        const opacityCtrl = panelControls.heroBgOpacity;
+        if (opacityCtrl?.input) opacityCtrl.input.disabled = !value;
+    }
 }
 
 function syncAllControls() {
     const current = getSettings();
-    FEATURE_KEYS.forEach((key) => syncControls(key, current[key]));
+    FEATURE_KEYS.forEach((key) => syncControl(key, current[key]));
+}
+
+function flushUnpersistedRange() {
+    if (!hasUnpersistedRange) return;
+    hasUnpersistedRange = false;
+    persistSettings(getSettings());
 }
 
 function setSetting(key, value, { persist = true } = {}) {
@@ -84,12 +86,18 @@ function setSetting(key, value, { persist = true } = {}) {
     const current = getSettings();
     const normalized = feature.normalize(value);
     current[key] = normalized;
-    if (persist) persistSettings(current);
+    if (persist) {
+        hasUnpersistedRange = false;
+        persistSettings(current);
+    } else {
+        hasUnpersistedRange = true;
+    }
     feature.apply(normalized);
-    syncControls(key, normalized);
+    syncControl(key, normalized);
+    if (key === "fontSize" && !supportsAnchorPosition) {
+        window.requestAnimationFrame(repositionOpenPopovers);
+    }
 }
-
-let resetAnnouncementNonce = 0;
 
 function announceReset(statusEl) {
     if (!statusEl) return;
@@ -105,18 +113,21 @@ function announceReset(statusEl) {
 }
 
 function resetSettings(statusEl) {
+    hasUnpersistedRange = false;
+    panelSegment?.classList.add("is-init");
     resetAllSettings();
     syncAllControls();
     announceReset(statusEl);
 }
 
 function initPanel(panel) {
-    const prefix = panel.id.replace("a11y-panel", "");
     const controls = {};
-    const statusEl = document.getElementById(`${prefix}a11y-status`);
+    const statusEl = document.getElementById("a11y-status");
+    const onArticle = isArticlePage();
+    panelSegment = panel.querySelector(".bf-settings-segment");
 
     FEATURE_KEYS.forEach((key) => {
-        const elementId = `${prefix}${toKebab(key)}`;
+        const elementId = toKebab(key);
         if (key === "heroBanner") {
             const radios = Array.from(
                 panel.querySelectorAll(
@@ -128,9 +139,7 @@ function initPanel(panel) {
             radios.forEach((radio) => {
                 radio.addEventListener("change", (e) => {
                     if (!e.target.checked) return;
-                    e.target
-                        .closest(".bf-settings-segment")
-                        ?.classList.add("is-init");
+                    panelSegment?.classList.add("is-init");
                     setSetting(key, e.target.value);
                 });
             });
@@ -156,19 +165,23 @@ function initPanel(panel) {
             });
         } else if (input.type === "checkbox") {
             controls[key] = { input };
+            if (key === "zenMode" && !onArticle) {
+                input.disabled = true;
+            }
             input.addEventListener("change", (e) => {
                 setSetting(key, e.target.checked);
             });
         }
     });
 
-    panels.push({ panel, controls });
+    panelControls = controls;
 
-    bindPanelLifecycle({
+    bindSettingsDialog({
         panel,
-        toggle: document.getElementById(`${prefix}a11y-toggle`),
-        closeBtn: document.getElementById(`${prefix}a11y-close`),
-        resetBtn: document.getElementById(`${prefix}a11y-reset`),
+        desktopToggle: document.getElementById("desktop-a11y-toggle"),
+        mobileToggle: document.getElementById("mobile-menu-a11y-toggle"),
+        closeBtn: document.getElementById("a11y-close"),
+        resetBtn: document.getElementById("a11y-reset"),
         onReset: () => resetSettings(statusEl),
     });
 }
@@ -179,25 +192,28 @@ function init() {
     if (current.heroBanner !== "off") {
         FEATURES.heroBanner.apply(current.heroBanner);
     }
-    document.querySelectorAll("dialog[id$='a11y-panel']").forEach(initPanel);
-    syncAllControls();
-    setupViewportSync();
+
+    const panel = document.getElementById("a11y-panel");
+    if (panel) {
+        initPanel(panel);
+        syncAllControls();
+    }
 
     window.addEventListener("storage", (event) => {
         if (event.key !== STORAGE_KEY && event.key !== null) return;
+        hasUnpersistedRange = false;
         reloadSettingsFromStorage();
         syncAllControls();
+    });
+    window.addEventListener("pagehide", flushUnpersistedRange);
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) flushUnpersistedRange();
     });
 }
 
 // 首帧前仅写入 <html> 状态属性，零 DOM 查询、零重排、零阻塞
 applyInitialRootState();
-
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init, { once: true });
-} else {
-    init();
-}
+onDomReady(init);
 
 window.A11yPanel = {
     getSettings,

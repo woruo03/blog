@@ -21,7 +21,18 @@
       (up !== "light" && (auto && mq ? mq.matches : sp === "dark"));
     if (isDark) r.classList.add("dark");
     var csMeta = document.querySelector('meta[name="color-scheme"]');
-    if (csMeta) csMeta.content = up === "dark" || up === "light" ? up : "dark light";
+    if (csMeta) {
+      csMeta.content =
+        up === "dark" || up === "light"
+          ? up
+          : auto
+            ? "dark light"
+            : sp === "dark"
+              ? "dark"
+              : "light";
+    }
+    var tcMeta = document.querySelector('meta[name="theme-color"]');
+    if (tcMeta) tcMeta.content = isDark ? "#1e293b" : "#ffffff";
     {{- if $enableA11y }}
     try {
       var raw = JSON.parse(localStorage.getItem("a11ySettings") || "{}");
@@ -35,7 +46,8 @@
           r.dataset.colorScheme = rawScheme;
         }
         var heroBg = typeof raw.heroBg === "boolean" ? raw.heroBg : (typeof raw.disableImages === "boolean" ? !raw.disableImages : true);
-        var opNum = Number(raw.heroBgOpacity);
+        var rawOp = raw.heroBgOpacity;
+        var opNum = rawOp === "" || rawOp == null ? NaN : Number(rawOp);
         var op = Number.isFinite(opNum) ? Math.min(90, Math.max(15, Math.round(opNum))) : 50;
         var banner = raw.heroBanner === "basic" || raw.heroBanner === "big" ? raw.heroBanner : "off";
         var fs = raw.fontSize;
@@ -51,6 +63,7 @@
         r.dataset.heroBanner = banner;
         r.dataset.underlineLinks = raw.underlineLinks ? "true" : "false";
         r.dataset.disableBlur = raw.disableBlur ? "true" : "false";
+        r.dataset.zenMode = raw.zenMode ? "true" : "false";
       }
     } catch (_) {}
     {{- end }}

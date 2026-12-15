@@ -1,114 +1,41 @@
 /* ============================================================
-   原生 <dialog> 设置弹窗、桌面端锚定 Popover 与面板控件样式
-   消费 motion-tokens.css 共享表面/幕布/动效令牌
+   单一响应式设置 <dialog id="a11y-panel">：桌面端锚定 Popover + 移动端模态面板 + 面板控件
+   共享表面、幕布、滚锁与基础顶层动效由 motion-tokens.css 统一提供
    ============================================================ */
 
 dialog.bf-a11y-dialog {
-    --dialog-open-dur: 240ms;
-    --dialog-close-dur: var(--duration-quick);
-
-    background-color: var(--bf-surface-bg);
-    border-color: var(--bf-surface-border);
-    backdrop-filter: var(--bf-surface-blur);
-    -webkit-backdrop-filter: var(--bf-surface-blur);
-    box-shadow:
-        0 0 0 1px rgba(15, 23, 42, 0.05),
-        0 20px 44px -12px rgba(15, 23, 42, 0.24);
-    inline-size: min(22rem, calc(100vw - 2 * var(--bf-header-gutter, 1.5rem)));
-    inline-size: min(22rem, calc(100dvw - 2 * var(--bf-header-gutter, 1.5rem)));
+    inline-size: min(22rem, calc(100dvw - 2 * var(--bf-page-gutter)));
     max-inline-size: none;
-    max-block-size: calc(100vh - 5.5rem);
     max-block-size: calc(100dvh - 5.5rem);
     overflow-y: auto;
-    overscroll-behavior: contain;
     contain: layout style;
     transform-origin: top right;
-    opacity: 0;
-    transition-property: opacity, transform, display, overlay;
-    transition-duration: var(--dialog-close-dur);
-    transition-timing-function: var(--ease-smooth-out);
-    transition-behavior: allow-discrete;
 }
 
-[dir="rtl"] dialog.bf-a11y-dialog {
+dialog.bf-a11y-dialog:dir(rtl) {
     transform-origin: top left;
 }
 
-html.dark dialog.bf-a11y-dialog {
-    box-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.06),
-        0 22px 48px -12px rgba(0, 0, 0, 0.58);
-}
-
-dialog.bf-a11y-dialog::backdrop {
-    overflow: hidden;
-    overscroll-behavior: contain;
-    background-color: transparent;
-    backdrop-filter: none;
-}
-
-dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop) {
-    --dialog-open-dur: var(--duration-fast);
+/* 移动端模态状态（a11y/dialog.js 移除 popover 属性并调用 showModal()） */
+dialog.bf-a11y-dialog:not([popover]) {
     position: fixed;
     inset-block: 4.375rem auto;
-    inset-inline: var(--bf-header-gutter, 1.5rem);
+    inset-inline: var(--bf-page-gutter);
     margin: 0;
     inline-size: auto;
     transform-origin: top center;
 }
 
-/* 与移动端下拉菜单遮罩一致：顶栏 4rem 保持通透明亮，其下采用共享 --bf-scrim-* 令牌，
-   单一 (0,3,2) 选择器确保 @starting-style 在亮/暗/禁模糊 4 种模式下均稳定生效 */
-dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop)::backdrop {
-    inset-block: 4rem 0;
-    inset-inline: 0;
-    background-color: transparent;
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
-    transition-property: background-color, backdrop-filter, -webkit-backdrop-filter, display, overlay;
-    transition-duration: var(--duration-quick);
-    transition-timing-function: var(--ease-smooth-out);
-    transition-behavior: allow-discrete;
-}
-
-dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop):modal:where(:not([data-closing]))::backdrop {
-    background-color: var(--bf-scrim-bg);
-    backdrop-filter: var(--bf-scrim-blur);
-    -webkit-backdrop-filter: var(--bf-scrim-blur);
-    transition-duration: var(--duration-fast);
-}
-
-@starting-style {
-    dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop):modal:where(:not([data-closing]))::backdrop {
-        background-color: transparent;
-        backdrop-filter: blur(0px);
-        -webkit-backdrop-filter: blur(0px);
-    }
-}
-
-@media (min-width: 640px) {
-    dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop) {
+@media (width >= 640px) {
+    dialog.bf-a11y-dialog:not([popover]) {
         inset-inline-start: auto;
-        inset-inline-end: var(--bf-header-gutter, 3.5rem);
-        inline-size: min(22rem, calc(100vw - 2 * var(--bf-header-gutter, 3.5rem)));
-        inline-size: min(22rem, calc(100dvw - 2 * var(--bf-header-gutter, 3.5rem)));
+        inset-inline-end: var(--bf-page-gutter);
+        inline-size: min(22rem, calc(100dvw - 2 * var(--bf-page-gutter)));
         transform-origin: top right;
     }
 
-    [dir="rtl"] dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop) {
+    dialog.bf-a11y-dialog:not([popover]):dir(rtl) {
         transform-origin: top left;
-    }
-}
-
-/* 使用 :is() 容错选择器合并 [open] 与 :popover-open，:where(:not([data-closing])) 支持 Firefox/Safari 离场过渡 */
-dialog.bf-a11y-dialog:is([open], :popover-open):where(:not([data-closing])) {
-    opacity: 1;
-    transition-duration: var(--dialog-open-dur);
-}
-
-@starting-style {
-    dialog.bf-a11y-dialog:is([open], :popover-open):where(:not([data-closing])) {
-        opacity: 0;
     }
 }
 
@@ -117,7 +44,8 @@ dialog.bf-a11y-dialog:is([open], :popover-open):where(:not([data-closing])) {
         transform: translateY(-2px) scale(var(--scale-tiny));
     }
 
-    dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop) {
+    dialog.bf-a11y-dialog:not([popover]) {
+        --dialog-open-dur: var(--duration-fast);
         transform: translateY(-4px) scale(var(--scale-large));
     }
 
@@ -130,31 +58,22 @@ dialog.bf-a11y-dialog:is([open], :popover-open):where(:not([data-closing])) {
             transform: translateY(-4px) scale(var(--scale-medium));
         }
 
-        dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop):is([open], :popover-open):where(:not([data-closing])) {
+        dialog.bf-a11y-dialog:not([popover]):is([open], :popover-open):where(:not([data-closing])) {
             transform: translateY(-4px) scale(var(--scale-large));
         }
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    dialog.bf-a11y-dialog,
-    dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop) {
-        --dialog-open-dur: var(--duration-micro);
-        --dialog-close-dur: var(--duration-micro);
-    }
-
-    dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop)::backdrop,
-    dialog.bf-a11y-dialog:not(.bf-settings-popover-desktop):modal:where(:not([data-closing]))::backdrop {
-        transition-property: background-color, display, overlay;
-        transition-duration: var(--duration-micro);
-    }
-}
-
+/* 显式声明 anchor-name / position-anchor，兼容 Chrome 129–132（尚无 popovertarget 隐式锚点） */
 @supports (position-area: block-end) {
-    dialog.bf-settings-popover-desktop[popover] {
+    #desktop-a11y-toggle {
+        anchor-name: --bf-a11y-trigger;
+    }
+
+    dialog.bf-a11y-dialog[popover] {
+        position-anchor: --bf-a11y-trigger;
         inset: auto;
         margin: 0;
-        /* 32px 顶栏图标居中于 56px 顶栏（bottom≈44px），1.25rem 间距使弹窗顶部清晰落于顶栏下方 ~8px */
         margin-block-start: 1.25rem;
         position-area: block-end span-inline-start;
         position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
@@ -166,8 +85,7 @@ dialog.bf-a11y-dialog:is([open], :popover-open):where(:not([data-closing])) {
     transition:
         color var(--duration-quick) var(--ease-hover),
         border-color var(--duration-quick) var(--ease-hover),
-        background-color var(--duration-quick) var(--ease-hover),
-        transform var(--duration-press) var(--ease-out);
+        background-color var(--duration-quick) var(--ease-hover);
 }
 
 .bf-settings-section,
@@ -187,23 +105,14 @@ dialog.bf-a11y-dialog:is([open], :popover-open):where(:not([data-closing])) {
 .bf-settings-reset,
 .bf-settings-select {
     border-radius: 0.75rem;
-    background-color: rgb(var(--color-neutral-50));
-    border: 1px solid rgb(var(--color-neutral-300));
-}
-
-html.dark :is(.bf-settings-segment, .bf-settings-reset, .bf-settings-select) {
-    background-color: rgb(var(--color-neutral-900));
-    border-color: rgb(var(--color-neutral-700));
+    background-color: var(--bf-control-bg);
+    border: 1px solid var(--bf-control-border);
 }
 
 .bf-settings-section + .bf-settings-section,
 .bf-settings-footer {
     padding-top: 1rem;
-    border-top: 1px solid rgb(var(--color-neutral-300));
-}
-
-html.dark :is(.bf-settings-section + .bf-settings-section, .bf-settings-footer) {
-    border-top-color: rgb(var(--color-neutral-700));
+    border-top: 1px solid var(--bf-control-border);
 }
 
 .bf-settings-section-title {
@@ -211,35 +120,41 @@ html.dark :is(.bf-settings-section + .bf-settings-section, .bf-settings-footer) 
     font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.04em;
-    color: rgb(var(--color-neutral-500));
+    color: var(--bf-text-muted);
 }
 
-html.dark .bf-settings-section-title {
-    color: rgb(var(--color-neutral-400));
-}
-
-/* 可中断弹簧开关（替代 Blowfish 0.3s ease，避免双过冲裁切与重开弹窗重放关键帧） */
+/* 可中断弹簧开关（替代 Blowfish 0.3s ease，并在 no-preference 下启用过冲动效） */
 .ios-toggle.t-toggle {
     flex-shrink: 0;
-    transition:
-        background-color 160ms var(--ease-smooth-out),
-        transform var(--duration-press) var(--ease-out);
+    transition: background-color var(--duration-micro) var(--ease-hover);
 }
 
 .ios-toggle.t-toggle::after {
-    transition:
-        transform 240ms var(--ease-spring),
-        background-color 160ms var(--ease-hover);
+    transition: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
     .ios-toggle.t-toggle {
-        transition: background-color var(--duration-micro) ease !important;
+        transition:
+            background-color 160ms var(--ease-smooth-out),
+            transform var(--duration-press) var(--ease-out);
     }
 
     .ios-toggle.t-toggle::after {
-        transition: none !important;
+        transition:
+            transform 240ms var(--ease-spring),
+            background-color 160ms var(--ease-hover);
     }
+}
+
+.bf-settings-toggle-row {
+    transition: opacity var(--duration-quick) var(--ease-smooth-out);
+}
+
+/* 禁用态（非文章页禁用的专注阅读开关 & 关闭背景图时的浓度滑块） */
+:is(.bf-settings-toggle-row, .bf-settings-range-row):has(input:disabled) {
+    opacity: 0.45;
+    pointer-events: none;
 }
 
 @media (pointer: coarse) {
@@ -248,15 +163,10 @@ html.dark .bf-settings-section-title {
     }
 }
 
-/* 原生 <input type="range"> 品牌化轨道与触觉滑块（分离 WebKit 与 Firefox 伪元素） */
+/* 原生 <input type="range"> 品牌化轨道（WCAG 1.4.11 >= 3:1 非文本对比度）与触觉滑块 */
 .bf-settings-range-row {
     gap: 0.375rem;
     transition: opacity var(--duration-quick) var(--ease-smooth-out);
-}
-
-.bf-settings-range-row:has(input:disabled) {
-    opacity: 0.45;
-    pointer-events: none;
 }
 
 .bf-settings-range-value {
@@ -266,9 +176,10 @@ html.dark .bf-settings-section-title {
 .bf-settings-range {
     --slider-track-size: 0.375rem;
     --slider-thumb-size: 1.125rem;
-    --slider-track-color: rgba(var(--color-neutral-300), 0.9);
+    --slider-track-color: rgba(var(--color-neutral-500), 0.78);
     --slider-fill-color: rgb(var(--color-primary-500));
-    --slider-thumb-bg: #ffffff;
+    --slider-halo-color: rgba(var(--color-primary-500), 0.18);
+    --slider-thumb-bg: rgb(var(--color-neutral));
     --slider-direction: to right;
     --slider-progress: calc(
         (var(--control-value, 50) - var(--attr-min, 0)) /
@@ -291,8 +202,9 @@ html.dark .bf-settings-section-title {
 }
 
 html.dark .bf-settings-range {
-    --slider-track-color: rgba(var(--color-neutral-700), 0.95);
+    --slider-track-color: rgba(var(--color-neutral-400), 0.65);
     --slider-fill-color: rgb(var(--color-primary-400));
+    --slider-halo-color: rgba(var(--color-primary-400), 0.24);
     --slider-thumb-bg: rgb(var(--color-neutral-100));
 }
 
@@ -317,9 +229,6 @@ html.dark .bf-settings-range {
     border-radius: 50%;
     background: var(--slider-thumb-bg);
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
-    transition:
-        transform var(--duration-press) var(--ease-out),
-        box-shadow var(--duration-press) var(--ease-out);
 }
 
 .bf-settings-range::-moz-range-track {
@@ -343,9 +252,30 @@ html.dark .bf-settings-range {
     border-radius: 50%;
     background: var(--slider-thumb-bg);
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
-    transition:
-        transform var(--duration-press) var(--ease-out),
-        box-shadow var(--duration-press) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .bf-settings-range::-webkit-slider-thumb {
+        transition: transform var(--duration-press) var(--ease-out);
+    }
+
+    .bf-settings-range::-moz-range-thumb {
+        transition: transform var(--duration-press) var(--ease-out);
+    }
+
+    .bf-settings-range:active::-webkit-slider-thumb {
+        transform: scale(1.14);
+        box-shadow:
+            0 0 0 4px var(--slider-halo-color),
+            0 2px 6px rgba(15, 23, 42, 0.24);
+    }
+
+    .bf-settings-range:active::-moz-range-thumb {
+        transform: scale(1.14);
+        box-shadow:
+            0 0 0 4px var(--slider-halo-color),
+            0 2px 6px rgba(15, 23, 42, 0.24);
+    }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -358,40 +288,14 @@ html.dark .bf-settings-range {
     }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .bf-settings-range:active::-webkit-slider-thumb {
-        transform: scale(1.14);
-        box-shadow:
-            0 0 0 4px rgba(var(--color-primary-500), 0.18),
-            0 2px 6px rgba(15, 23, 42, 0.24);
-    }
-
-    .bf-settings-range:active::-moz-range-thumb {
-        transform: scale(1.14);
-        box-shadow:
-            0 0 0 4px rgba(var(--color-primary-500), 0.18),
-            0 2px 6px rgba(15, 23, 42, 0.24);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .bf-settings-range::-webkit-slider-thumb {
-        transition: none;
-    }
-
-    .bf-settings-range::-moz-range-thumb {
-        transition: none;
-    }
-}
-
 @media (pointer: coarse) {
     .bf-settings-range {
         --slider-thumb-size: 1.375rem;
-        block-size: 2.5rem;
+        block-size: 2.75rem;
     }
 }
 
-/* 16-tabs-sliding: 三段式滑动胶囊（等宽三列 CSS :has() 驱动，规避隐藏弹窗零宽测量问题） */
+/* 三段式滑动胶囊（等宽三列 :has() 驱动，白底胶囊 + 强主色确保全配色 WCAG AA >= 4.5:1） */
 .bf-settings-segment-fieldset {
     border: 0;
     margin: 0;
@@ -403,7 +307,7 @@ html.dark .bf-settings-range {
 }
 
 .bf-settings-segment {
-    --tabs-pill-bg: rgba(var(--color-neutral-200), 0.75);
+    --tabs-pill-bg: rgb(var(--color-neutral));
     --seg-idx: 0;
     --seg-dir: 1;
 
@@ -413,14 +317,16 @@ html.dark .bf-settings-range {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.25rem;
     padding: 0.25rem;
+    background-color: rgba(var(--color-neutral-200), 0.65);
 }
 
-[dir="rtl"] .bf-settings-segment {
+.bf-settings-segment:dir(rtl) {
     --seg-dir: -1;
 }
 
 html.dark .bf-settings-segment {
     --tabs-pill-bg: rgb(var(--color-neutral-800));
+    background-color: var(--bf-control-bg);
 }
 
 .bf-settings-segment:has(input[value="basic"]:checked) {
@@ -442,7 +348,6 @@ html.dark .bf-settings-segment {
     pointer-events: none;
     z-index: 0;
     transform: translateX(calc(var(--seg-dir) * var(--seg-idx) * (100% + 0.25rem)));
-    transition: none;
 }
 
 html.dark .bf-settings-segment-pill {
@@ -465,18 +370,10 @@ html.dark .bf-settings-segment-pill {
     border-radius: 0.5rem;
     font-size: 0.8125rem;
     font-weight: 500;
-    color: rgb(var(--color-neutral-600));
+    color: var(--bf-text-secondary);
     cursor: pointer;
     user-select: none;
     transition: color var(--duration-quick) var(--ease-hover);
-}
-
-html.dark .bf-settings-segment-option {
-    color: rgb(var(--color-neutral-400));
-}
-
-.bf-settings-segment-label {
-    transition: transform var(--duration-press) var(--ease-out);
 }
 
 .bf-settings-segment-option input {
@@ -488,11 +385,7 @@ html.dark .bf-settings-segment-option {
 }
 
 .bf-settings-segment-option:has(input:checked) {
-    color: rgb(var(--color-primary-600));
-}
-
-html.dark .bf-settings-segment-option:has(input:checked) {
-    color: rgb(var(--color-primary-400));
+    color: var(--bf-accent-strong);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -502,12 +395,6 @@ html.dark .bf-settings-segment-option:has(input:checked) {
 
     html.dark .bf-settings-segment-option:not(:has(input:checked)):hover {
         color: rgb(var(--color-neutral-100));
-    }
-}
-
-@supports not selector(:has(*)) {
-    .bf-settings-segment-pill {
-        display: none;
     }
 }
 
@@ -526,8 +413,7 @@ html.dark .bf-settings-segment-option:has(input:checked) {
     transition:
         background-color var(--duration-quick) var(--ease-hover),
         color var(--duration-quick) var(--ease-hover),
-        border-color var(--duration-quick) var(--ease-hover),
-        scale var(--duration-press) var(--ease-out);
+        border-color var(--duration-quick) var(--ease-hover);
 }
 
 html.dark .bf-settings-reset {
@@ -545,8 +431,7 @@ html.dark .bf-settings-reset {
     cursor: pointer;
     transition:
         border-color var(--duration-quick) var(--ease-hover),
-        background-color var(--duration-quick) var(--ease-hover),
-        transform var(--duration-press) var(--ease-out);
+        background-color var(--duration-quick) var(--ease-hover);
 }
 
 html.dark .bf-settings-select {
@@ -564,39 +449,53 @@ html.dark .bf-settings-select {
 
 @media (hover: hover) and (pointer: fine) {
     .bf-settings-reset:hover {
-        color: rgb(var(--color-primary-600));
-        border-color: rgb(var(--color-primary-600));
-        background-color: rgba(var(--color-primary-500), 0.08);
-    }
-
-    html.dark .bf-settings-reset:hover {
-        color: rgb(var(--color-primary-400));
-        border-color: rgb(var(--color-primary-400));
-        background-color: rgba(var(--color-primary-400), 0.12);
+        color: var(--bf-accent);
+        border-color: var(--bf-accent);
+        background-color: var(--bf-accent-tint);
     }
 
     .bf-settings-select:hover {
-        border-color: rgb(var(--color-primary-500));
-    }
-
-    html.dark .bf-settings-select:hover {
-        border-color: rgb(var(--color-primary-400));
+        border-color: var(--bf-focus-ring);
     }
 }
 
-/* 面板控件统一按压反馈 */
+/* 面板控件统一按压反馈（仅 no-preference 下启用 transform 过渡与按压缩放） */
 @media (prefers-reduced-motion: no-preference) {
+    .bf-a11y-close {
+        transition:
+            color var(--duration-quick) var(--ease-hover),
+            border-color var(--duration-quick) var(--ease-hover),
+            background-color var(--duration-quick) var(--ease-hover),
+            transform var(--duration-press) var(--ease-out);
+    }
+
+    .bf-settings-segment-label {
+        transition: transform var(--duration-press) var(--ease-out);
+    }
+
+    .bf-settings-reset {
+        transition:
+            background-color var(--duration-quick) var(--ease-hover),
+            color var(--duration-quick) var(--ease-hover),
+            border-color var(--duration-quick) var(--ease-hover),
+            transform var(--duration-press) var(--ease-out);
+    }
+
+    .bf-settings-select {
+        transition:
+            border-color var(--duration-quick) var(--ease-hover),
+            background-color var(--duration-quick) var(--ease-hover),
+            transform var(--duration-press) var(--ease-out);
+    }
+
     .bf-a11y-close:active,
-    .bf-settings-segment-option:active .bf-settings-segment-label {
+    .bf-settings-segment-option:active .bf-settings-segment-label,
+    .bf-settings-reset:active {
         transform: scale(var(--scale-press));
     }
 
     .ios-toggle.t-toggle:active {
         transform: scale(0.96);
-    }
-
-    .bf-settings-reset:active {
-        scale: var(--scale-press);
     }
 
     .bf-settings-select:active {
@@ -652,12 +551,7 @@ html.dark .bf-settings-select {
     }
 
     .bf-settings-select::picker-icon {
-        color: rgb(var(--color-neutral-500));
-        transition: transform 220ms var(--ease-smooth-out);
-    }
-
-    html.dark .bf-settings-select::picker-icon {
-        color: rgb(var(--color-neutral-400));
+        color: var(--bf-text-muted);
     }
 
     .bf-settings-select:open::picker-icon {
@@ -665,28 +559,23 @@ html.dark .bf-settings-select {
     }
 
     .bf-settings-select::picker(select) {
+        box-sizing: border-box;
         inline-size: anchor-size(width);
-        max-block-size: min(19rem, 55vh);
         max-block-size: min(19rem, 55dvh);
         overflow-y: auto;
         overscroll-behavior: contain;
         margin-block: 0.375rem;
         padding: 0.375rem;
         border-radius: 0.875rem;
-        border: 1px solid rgb(var(--color-neutral-300));
+        border: 1px solid var(--bf-control-border);
         background-color: rgb(var(--color-neutral));
         color: rgb(var(--color-neutral-800));
         box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.22);
         transform-origin: top center;
         opacity: 0;
-        transition-property: opacity, transform, display, overlay;
-        transition-duration: 130ms;
-        transition-timing-function: var(--ease-smooth-out);
-        transition-behavior: allow-discrete;
     }
 
     html.dark .bf-settings-select::picker(select) {
-        border-color: rgb(var(--color-neutral-700));
         background-color: rgb(var(--color-neutral-900));
         color: rgb(var(--color-neutral-100));
         box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.55);
@@ -694,7 +583,6 @@ html.dark .bf-settings-select {
 
     .bf-settings-select:open::picker(select) {
         opacity: 1;
-        transition-duration: 200ms;
     }
 
     .bf-settings-select option {
@@ -725,15 +613,13 @@ html.dark .bf-settings-select {
     }
 
     .bf-settings-select option:checked {
-        background-color: rgba(var(--color-primary-500), 0.14);
-        border-color: rgba(var(--color-primary-500), 0.55);
+        background-color: var(--bf-accent-tint-strong);
+        border-color: var(--bf-accent-border);
         color: rgb(var(--color-neutral-900));
         font-weight: 700;
     }
 
     html.dark .bf-settings-select option:checked {
-        background-color: rgba(var(--color-primary-400), 0.18);
-        border-color: rgba(var(--color-primary-400), 0.55);
         color: rgb(var(--color-neutral-50));
     }
 
@@ -742,11 +628,7 @@ html.dark .bf-settings-select {
         margin-inline-start: auto;
         font-size: 0.875rem;
         font-weight: 700;
-        color: rgb(var(--color-primary-700));
-    }
-
-    html.dark .bf-settings-select option::checkmark {
-        color: rgb(var(--color-primary-300));
+        color: var(--bf-accent-strong);
     }
 
     .bf-scheme-swatches {
@@ -777,32 +659,29 @@ html.dark .bf-settings-select {
         white-space: nowrap;
     }
 
-    @starting-style {
-        .bf-settings-select:open::picker(select) {
-            opacity: 0;
-        }
-    }
-
     @media (prefers-reduced-motion: no-preference) {
+        .bf-settings-select::picker-icon {
+            transition: transform 220ms var(--ease-smooth-out);
+        }
+
         .bf-settings-select::picker(select) {
             transform: translateY(-2px) scale(var(--scale-tiny));
+            transition-property: opacity, transform, display, overlay;
+            transition-duration: 130ms;
+            transition-timing-function: var(--ease-smooth-out);
+            transition-behavior: allow-discrete;
         }
 
         .bf-settings-select:open::picker(select) {
             transform: translateY(0) scale(1);
+            transition-duration: 200ms;
         }
 
         @starting-style {
             .bf-settings-select:open::picker(select) {
+                opacity: 0;
                 transform: translateY(-4px) scale(var(--scale-medium));
             }
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .bf-settings-select::picker(select),
-        .bf-settings-select::picker-icon {
-            transition: none;
         }
     }
 
@@ -813,9 +692,8 @@ html.dark .bf-settings-select {
     }
 }
 
-/* 设置面板高对比度强制配色适配（::picker(select) 独立隔离于 @supports，防止 Firefox/Safari 选择器失效） */
+/* 设置面板高对比度强制配色适配（::picker(select) 独立隔离于 @supports，防止 Firefox/Safari 整条失效） */
 @media (forced-colors: active) {
-    dialog.bf-a11y-dialog,
     .bf-settings-segment,
     .bf-settings-select,
     .bf-settings-reset {
@@ -852,12 +730,6 @@ html.dark .bf-settings-select {
 
     .bf-settings-segment-pill {
         border: 2px solid Highlight;
-    }
-
-    @supports not selector(:has(*)) {
-        .bf-settings-segment-option input:checked + .bf-settings-segment-label {
-            outline: 2px solid Highlight;
-        }
     }
 
     @supports (appearance: base-select) {

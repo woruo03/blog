@@ -1,0 +1,17 @@
+{{- /* 安全解析布尔配置：优先读取页面 front matter（支持显式 false），其次读取站点 section/根配置，最后回退默认值 */ -}}
+{{- $page := .page -}}
+{{- $key := lower .key -}}
+{{- $result := .default | default false -}}
+{{- $section := .section | default "" -}}
+{{- if $section -}}
+  {{- $secCfg := index site.Params $section | default dict -}}
+  {{- if isset $secCfg $key -}}
+    {{- $result = index $secCfg $key -}}
+  {{- end -}}
+{{- else if isset site.Params $key -}}
+  {{- $result = index site.Params $key -}}
+{{- end -}}
+{{- if and $page (isset $page.Params $key) -}}
+  {{- $result = index $page.Params $key -}}
+{{- end -}}
+{{- return (eq $result true) -}}

@@ -2,12 +2,9 @@
 {{- $metaDescription := .description -}}
 {{- with $page -}}
   <meta charset="utf-8">
-  {{ with .Site.Language.Params.htmlCode | default .Site.Language.Locale }}
-    <meta http-equiv="content-language" content="{{ . }}">
-  {{ end }}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color">
+  <meta name="theme-color" content="#1e293b">
 
   {{/* Title */}}
   {{ if .IsHome }}
@@ -26,10 +23,14 @@
   {{ with .Params.Tags | default .Site.Params.keywords }}
     <meta name="keywords" content="{{ delimit . ", " }}">
   {{ end }}
-  {{ with .Params.robots | default .Site.Params.robots }}
-    <meta name="robots" content="{{ . }}">
+  {{ if eq .Kind "404" }}
+    <meta name="robots" content="noindex, follow">
+  {{ else }}
+    {{ with .Params.robots | default .Site.Params.robots }}
+      <meta name="robots" content="{{ . }}">
+    {{ end }}
+    <link rel="canonical" href="{{ .Permalink }}">
   {{ end }}
-  <link rel="canonical" href="{{ .Permalink }}">
   {{ if .IsTranslated }}
     {{ range .AllTranslations }}
       {{ $hreflang := .Language.Locale | default .Language.Lang }}
@@ -39,7 +40,7 @@
     {{ end }}
   {{ end }}
   {{ range .AlternativeOutputFormats }}
-    {{ printf `<link rel="%s" type="%s" href="%s" title="%s" />` .Rel .MediaType.Type .RelPermalink ($.Site.Title | emojify) | safeHTML }}
+    <link rel="{{ .Rel }}" type="{{ .MediaType.Type }}" href="{{ .RelPermalink }}" title="{{ site.Title | emojify }}">
   {{ end }}
   {{ with site.Home.OutputFormats.Get "LLMS" }}
     <link rel="describedby" href="{{ .RelPermalink }}">

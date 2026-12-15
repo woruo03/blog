@@ -1,5 +1,5 @@
 /* ============================================================
-   全局动效设计令牌、磨砂/遮罩表面变量、共享过渡原语 (.t-tt / .t-icon-swap / .t-acc-chevron) 与视图过渡
+   全局动效与语义色彩令牌、页面容器标尺、共享顶层弹窗基座、过渡原语与视图过渡
    加载顺序：必须作为 assets/css/custom/* 首个模块引入
    ============================================================ */
 
@@ -11,12 +11,12 @@
     --duration-fast: 250ms;  /* 弹窗/菜单展开、滑块标签、页间淡变 */
 
     /* 2. Easings（统一自定义缓动曲线） */
-    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);          /* UI 进退与按压默认强减速 */
-    --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);   /* 下拉菜单/弹窗/手风琴/滑块标签 */
-    --ease-in-out-soft: ease-in-out;                     /* 图标模糊交叉淡变 */
-    --ease-hover: ease;                                  /* 颜色/边框/不透明度悬停过渡 */
-    --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);    /* 开关滑块轻过冲 */
-    --ease-bounce-strong: cubic-bezier(0.34, 1.96, 0.64, 1); /* 克制的点赞弹跳 */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);               /* UI 进退与按压默认强减速 */
+    --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);        /* 下拉菜单/弹窗/手风琴/滑块标签 */
+    --ease-in-out-soft: ease-in-out;                          /* 图标模糊交叉淡变 */
+    --ease-hover: ease;                                       /* 颜色/边框/不透明度悬停过渡 */
+    --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);         /* 开关滑块轻过冲 */
+    --ease-bounce-strong: cubic-bezier(0.34, 1.96, 0.64, 1);  /* 克制的点赞弹跳 */
 
     /* 3. Distances / Scales / Blur */
     --distance-small: 6px;
@@ -28,15 +28,35 @@
     --scale-tiny: 0.99;    /* 下拉关闭收尾 */
     --blur-small: 2px;
 
-    /* 4. 焦点环与共享浮层表面/遮罩令牌（亮色） */
+    /* 4. 页面宽屏容器与水平留白单一数据源（与 Blowfish 断点对齐） */
+    --bf-page-max-width: 1440px;
+    --bf-page-gutter: 1.5rem;
+
+    /* 5. 焦点环、浮层表面、幕布、阴影与语义色令牌（亮色，跟随全部 16 套 Blowfish 配色） */
     --bf-focus-ring: rgb(var(--color-primary-500));
-    --bf-surface-bg: rgba(255, 255, 255, 0.98);
+    --bf-surface-bg: rgba(var(--color-neutral), 0.98);
     --bf-surface-border: rgba(var(--color-neutral-200), 0.9);
     --bf-surface-blur: blur(20px) saturate(1.8);
+    --bf-surface-shadow:
+        0 0 0 1px rgba(15, 23, 42, 0.05),
+        0 20px 44px -12px rgba(15, 23, 42, 0.24);
     --bf-scrim-bg: rgba(var(--color-neutral-900), 0.2);
     --bf-scrim-blur: blur(6px);
 
-    /* 5. 共享组件原语令牌 */
+    --bf-accent: rgb(var(--color-primary-600));
+    --bf-accent-strong: rgb(var(--color-primary-700));
+    --bf-accent-tint: rgba(var(--color-primary-500), 0.08);
+    --bf-accent-tint-strong: rgba(var(--color-primary-500), 0.14);
+    --bf-accent-border: rgba(var(--color-primary-500), 0.5);
+    --bf-accent-border-strong: rgba(var(--color-primary-500), 0.75);
+    --bf-text-muted: rgb(var(--color-neutral-500));
+    --bf-text-secondary: rgb(var(--color-neutral-600));
+    --bf-border-subtle: rgba(var(--color-neutral-200), 0.9);
+    --bf-border-control: rgba(var(--color-neutral-300), 0.85);
+    --bf-control-bg: rgb(var(--color-neutral-50));
+    --bf-control-border: rgb(var(--color-neutral-300));
+
+    /* 6. 共享组件原语令牌 */
     --tt-bg: rgba(var(--color-neutral), 0.97);
     --tt-fg: rgb(var(--color-neutral-800));
     --tt-border: rgba(var(--color-neutral-300), 0.9);
@@ -55,11 +75,52 @@
     --acc-ease: var(--ease-smooth-out);
 }
 
+@media (width >= 640px) {
+    :root {
+        --bf-page-gutter: 3.5rem;
+    }
+}
+
+@media (width >= 853px) {
+    :root {
+        --bf-page-gutter: 6rem;
+    }
+}
+
+@media (width >= 1024px) {
+    :root {
+        --bf-page-gutter: 2.5rem;
+    }
+}
+
+@media (width >= 1440px) {
+    :root {
+        --bf-page-gutter: 3rem;
+    }
+}
+
 html.dark {
     --bf-focus-ring: rgb(var(--color-primary-400));
-    --bf-surface-bg: rgba(30, 41, 59, 0.98);
+    --bf-surface-bg: rgba(var(--color-neutral-800), 0.98);
     --bf-surface-border: rgba(var(--color-neutral-700), 0.72);
+    --bf-surface-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 22px 48px -12px rgba(0, 0, 0, 0.58);
     --bf-scrim-bg: rgba(var(--color-neutral-900), 0.42);
+
+    --bf-accent: rgb(var(--color-primary-400));
+    --bf-accent-strong: rgb(var(--color-primary-300));
+    --bf-accent-tint: rgba(var(--color-primary-400), 0.12);
+    --bf-accent-tint-strong: rgba(var(--color-primary-400), 0.18);
+    --bf-accent-border: rgba(var(--color-primary-400), 0.5);
+    --bf-accent-border-strong: rgba(var(--color-primary-400), 0.75);
+    --bf-text-muted: rgb(var(--color-neutral-400));
+    --bf-text-secondary: rgb(var(--color-neutral-400));
+    --bf-border-subtle: rgba(var(--color-neutral-700), 0.78);
+    --bf-border-control: rgba(var(--color-neutral-700), 0.88);
+    --bf-control-bg: rgb(var(--color-neutral-900));
+    --bf-control-border: rgb(var(--color-neutral-700));
+
     --tt-bg: rgba(var(--color-neutral-900), 0.97);
     --tt-fg: rgb(var(--color-neutral-100));
     --tt-border: rgba(var(--color-neutral-700), 0.9);
@@ -69,15 +130,89 @@ html.dark {
 }
 
 html[data-disable-blur="true"] {
-    --bf-surface-bg: rgb(255, 255, 255);
+    --bf-surface-bg: rgb(var(--color-neutral));
     --bf-surface-blur: none;
     --bf-scrim-bg: rgba(var(--color-neutral-900), 0.26);
     --bf-scrim-blur: none;
 }
 
 html.dark[data-disable-blur="true"] {
-    --bf-surface-bg: rgb(30, 41, 59);
+    --bf-surface-bg: rgb(var(--color-neutral-800));
     --bf-scrim-bg: rgba(var(--color-neutral-900), 0.52);
+}
+
+/* ============================================================
+   共享顶层 <dialog> 表面、背景滚锁与合成层幕布动效
+   ============================================================ */
+
+html:has(dialog:modal) {
+    overflow: hidden;
+}
+
+dialog:is(.bf-search-dialog, .bf-a11y-dialog) {
+    --dialog-open-dur: var(--duration-micro);
+    --dialog-close-dur: var(--duration-micro);
+
+    border: 1px solid var(--bf-surface-border);
+    background-color: var(--bf-surface-bg);
+    backdrop-filter: var(--bf-surface-blur);
+    -webkit-backdrop-filter: var(--bf-surface-blur);
+    box-shadow: var(--bf-surface-shadow);
+    overscroll-behavior: contain;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: var(--dialog-close-dur);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog:is(.bf-search-dialog, .bf-a11y-dialog) {
+        --dialog-open-dur: 240ms;
+        --dialog-close-dur: var(--duration-quick);
+    }
+}
+
+dialog:is(.bf-search-dialog, .bf-a11y-dialog):is([open], :popover-open):where(:not([data-closing])) {
+    opacity: 1;
+    transition-duration: var(--dialog-open-dur);
+}
+
+@starting-style {
+    dialog:is(.bf-search-dialog, .bf-a11y-dialog):is([open], :popover-open):where(:not([data-closing])) {
+        opacity: 0;
+    }
+}
+
+dialog:is(.bf-search-dialog, .bf-a11y-dialog)::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: transparent;
+    opacity: 0;
+}
+
+/* 固定幕布底色与模糊参数，仅过渡合成层 opacity，杜绝全屏高斯模糊逐帧重绘与禁模糊泄漏 */
+dialog:is(.bf-search-dialog, .bf-a11y-dialog):modal::backdrop {
+    inset: 0;
+    background-color: var(--bf-scrim-bg);
+    backdrop-filter: var(--bf-scrim-blur);
+    -webkit-backdrop-filter: var(--bf-scrim-blur);
+    opacity: 0;
+    transition-property: opacity, display, overlay;
+    transition-duration: var(--dialog-close-dur);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-behavior: allow-discrete;
+}
+
+dialog:is(.bf-search-dialog, .bf-a11y-dialog):modal:where(:not([data-closing]))::backdrop {
+    opacity: 1;
+    transition-duration: var(--dialog-open-dur);
+}
+
+@starting-style {
+    dialog:is(.bf-search-dialog, .bf-a11y-dialog):modal:where(:not([data-closing]))::backdrop {
+        opacity: 0;
+    }
 }
 
 /* ============================================================
@@ -94,13 +229,13 @@ html.dark[data-disable-blur="true"] {
     left: 0;
     z-index: 60;
     box-sizing: border-box;
+    contain: layout style;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 0;
     overflow: hidden;
     translate: var(--tt-x, 0px) var(--tt-y, 0px);
-    scale: var(--scale-small);
     transform-origin: 50% 100%;
     padding: 0.3125rem 0.625rem;
     border-radius: 0.5rem;
@@ -115,11 +250,6 @@ html.dark[data-disable-blur="true"] {
     opacity: 0;
     pointer-events: none;
     user-select: none;
-    transition:
-        opacity 50ms var(--ease-out),
-        scale 50ms var(--ease-out),
-        translate 160ms var(--ease-smooth-out),
-        width 160ms var(--ease-smooth-out);
 }
 
 .t-tt-group[data-tt-placement="bottom"] > .t-tt {
@@ -130,18 +260,30 @@ html.dark[data-disable-blur="true"] {
 
 .t-tt[data-show="true"] {
     opacity: 1;
-    scale: 1;
-    transition:
-        opacity var(--duration-quick) var(--ease-out) var(--duration-micro),
-        scale var(--duration-quick) var(--ease-out) var(--duration-micro),
-        translate 160ms var(--ease-smooth-out),
-        width 160ms var(--ease-smooth-out);
 }
 
 .t-tt-text {
     display: inline-block;
     flex-shrink: 0;
     white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .t-tt {
+        scale: var(--scale-small);
+        transition:
+            opacity 50ms var(--ease-out),
+            scale 50ms var(--ease-out),
+            translate 160ms var(--ease-smooth-out);
+    }
+
+    .t-tt[data-show="true"] {
+        scale: 1;
+        transition:
+            opacity var(--duration-quick) var(--ease-out) var(--duration-micro),
+            scale var(--duration-quick) var(--ease-out) var(--duration-micro),
+            translate 160ms var(--ease-smooth-out);
+    }
 }
 
 /* ============================================================
@@ -159,24 +301,37 @@ html.dark[data-disable-blur="true"] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition:
-        opacity var(--icon-swap-dur) var(--icon-swap-ease),
-        filter var(--icon-swap-dur) var(--icon-swap-ease),
-        transform var(--icon-swap-dur) var(--icon-swap-ease);
 }
 
 .t-icon-swap[data-state="a"] .t-icon[data-icon="a"],
 .t-icon-swap[data-state="b"] .t-icon[data-icon="b"] {
     opacity: 1;
-    filter: blur(0);
-    transform: scale(1);
 }
 
 .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
 .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
     opacity: 0;
-    filter: blur(var(--icon-swap-blur));
-    transform: scale(var(--icon-swap-start-scale));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .t-icon-swap .t-icon {
+        transition:
+            opacity var(--icon-swap-dur) var(--icon-swap-ease),
+            filter var(--icon-swap-dur) var(--icon-swap-ease),
+            transform var(--icon-swap-dur) var(--icon-swap-ease);
+    }
+
+    .t-icon-swap[data-state="a"] .t-icon[data-icon="a"],
+    .t-icon-swap[data-state="b"] .t-icon[data-icon="b"] {
+        filter: blur(0);
+        transform: scale(1);
+    }
+
+    .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
+    .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
+        filter: blur(var(--icon-swap-blur));
+        transform: scale(var(--icon-swap-start-scale));
+    }
 }
 
 /* ============================================================
@@ -190,21 +345,30 @@ html.dark[data-disable-blur="true"] {
     flex-shrink: 0;
     transform: scaleY(1);
     transform-origin: center;
-    transition: transform var(--acc-chevron) var(--acc-ease);
 }
 
 .t-acc-chevron path {
     vector-effect: non-scaling-stroke;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .t-acc-chevron {
+        transition: transform var(--acc-chevron) var(--acc-ease);
+    }
+}
+
 /* ============================================================
-   高对比度、跨文档/同文档视图过渡与减弱动效
+   高对比度强制配色、跨文档/同文档视图过渡与减弱动效
    ============================================================ */
 
 @media (forced-colors: active) {
     :root,
     html.dark {
         --bf-focus-ring: Highlight;
+    }
+
+    dialog:is(.bf-search-dialog, .bf-a11y-dialog) {
+        border: 1px solid CanvasText;
     }
 
     .t-tt {
@@ -228,26 +392,6 @@ html.dark[data-disable-blur="true"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    @view-transition {
-        navigation: none;
-    }
-
-    .t-tt {
-        transition: none !important;
-        scale: 1;
-    }
-
-    .t-icon-swap .t-icon,
-    .t-acc-chevron {
-        transition: none !important;
-    }
-
-    .t-icon-swap[data-state="a"] .t-icon[data-icon="b"],
-    .t-icon-swap[data-state="b"] .t-icon[data-icon="a"] {
-        filter: none;
-        transform: none;
-    }
-
     ::view-transition-group(*),
     ::view-transition-old(*),
     ::view-transition-new(*) {

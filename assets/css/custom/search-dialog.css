@@ -1,36 +1,19 @@
 /* ============================================================
-   原生 <dialog> 搜索弹窗：顶部光学锚定、首项零遮挡、磨砂表面与非对称顶层动效
-   消费 motion-tokens.css 共享表面/幕布/动效令牌
+   原生 <dialog> 搜索弹窗：顶部光学锚定、首项零遮挡、标准滚动条与无障碍高对比度
+   共享表面、幕布、滚锁与基础顶层动效由 motion-tokens.css 统一提供
    ============================================================ */
 
 dialog.bf-search-dialog {
-    --search-open-dur: 220ms;
-    --search-close-dur: var(--duration-quick);
-
     position: fixed;
     margin: clamp(3rem, 11dvh, 7.5rem) auto auto;
     padding: 0;
-    inline-size: min(40rem, calc(100vw - 2rem));
     inline-size: min(40rem, calc(100dvw - 2rem));
     max-inline-size: none;
-    max-block-size: min(76vh, 38rem);
     max-block-size: min(76dvh, 38rem);
     overflow: hidden;
     border-radius: 1rem;
-    border: 1px solid var(--bf-surface-border);
-    background-color: var(--bf-surface-bg);
     color: rgb(var(--color-neutral-900));
-    backdrop-filter: var(--bf-surface-blur);
-    -webkit-backdrop-filter: var(--bf-surface-blur);
-    box-shadow:
-        0 0 0 1px rgba(15, 23, 42, 0.05),
-        0 24px 56px -12px rgba(15, 23, 42, 0.28);
     transform-origin: center;
-    opacity: 0;
-    transition-property: opacity, transform, display, overlay;
-    transition-duration: var(--search-close-dur);
-    transition-timing-function: var(--ease-smooth-out);
-    transition-behavior: allow-discrete;
 }
 
 dialog.bf-search-dialog[open] {
@@ -38,57 +21,13 @@ dialog.bf-search-dialog[open] {
     flex-direction: column;
 }
 
-dialog.bf-search-dialog:modal {
-    overscroll-behavior: contain;
-}
-
 html.dark dialog.bf-search-dialog {
     color: rgb(var(--color-neutral-100));
-    box-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.06),
-        0 26px 64px -12px rgba(0, 0, 0, 0.62);
-}
-
-dialog.bf-search-dialog::backdrop {
-    overflow: hidden;
-    overscroll-behavior: contain;
-    background-color: transparent;
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
-    transition-property: background-color, backdrop-filter, -webkit-backdrop-filter, display, overlay;
-    transition-duration: var(--search-close-dur);
-    transition-timing-function: var(--ease-smooth-out);
-    transition-behavior: allow-discrete;
-}
-
-dialog.bf-search-dialog:modal:where(:not([data-closing]))::backdrop {
-    background-color: var(--bf-scrim-bg);
-    backdrop-filter: var(--bf-scrim-blur);
-    -webkit-backdrop-filter: var(--bf-scrim-blur);
-    transition-duration: var(--search-open-dur);
-}
-
-@starting-style {
-    dialog.bf-search-dialog:modal:where(:not([data-closing]))::backdrop {
-        background-color: transparent;
-        backdrop-filter: blur(0px);
-        -webkit-backdrop-filter: blur(0px);
-    }
-}
-
-dialog.bf-search-dialog[open]:where(:not([data-closing])) {
-    opacity: 1;
-    transition-duration: var(--search-open-dur);
-}
-
-@starting-style {
-    dialog.bf-search-dialog[open]:where(:not([data-closing])) {
-        opacity: 0;
-    }
 }
 
 @media (prefers-reduced-motion: no-preference) {
     dialog.bf-search-dialog {
+        --dialog-open-dur: 220ms;
         transform: translateY(-4px) scale(var(--scale-large));
     }
 
@@ -103,18 +42,16 @@ dialog.bf-search-dialog[open]:where(:not([data-closing])) {
     }
 }
 
-/* 键盘快捷键（Ctrl+K / /）触发时零延迟瞬开（Emil Design Engineering） */
-dialog.bf-search-dialog[data-instant],
-dialog.bf-search-dialog[data-instant]::backdrop {
-    transition-duration: 0ms !important;
+/* 键盘快捷键（Ctrl+K / /）触发时零延迟瞬开（通过继承自定义属性同步作用于 ::backdrop） */
+dialog.bf-search-dialog[data-instant] {
+    --dialog-open-dur: 0ms;
+    --dialog-close-dur: 0ms;
 }
 
-@media (max-width: 639px) {
+@media (width < 640px) {
     dialog.bf-search-dialog {
         margin-block-start: max(0.75rem, env(safe-area-inset-top, 0px));
-        inline-size: calc(100vw - 1.5rem);
         inline-size: calc(100dvw - 1.5rem);
-        max-block-size: calc(100vh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
         max-block-size: calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     }
 }
@@ -135,20 +72,12 @@ dialog.bf-search-dialog[data-instant]::backdrop {
     align-items: center;
     gap: 0.5rem;
     padding: 0.375rem 0.625rem 0.375rem 1rem;
-    border-bottom: 1px solid rgba(var(--color-neutral-200), 0.9);
+    border-bottom: 1px solid var(--bf-border-subtle);
     transition: border-color var(--duration-quick) var(--ease-hover);
 }
 
-html.dark .bf-search-header {
-    border-bottom-color: rgba(var(--color-neutral-700), 0.78);
-}
-
 .bf-search-header:focus-within {
-    border-bottom-color: rgba(var(--color-primary-500), 0.55);
-}
-
-html.dark .bf-search-header:focus-within {
-    border-bottom-color: rgba(var(--color-primary-400), 0.5);
+    border-bottom-color: var(--bf-accent-border);
 }
 
 .bf-search-form {
@@ -166,16 +95,12 @@ html.dark .bf-search-header:focus-within {
     align-items: center;
     justify-content: center;
     font-size: 1rem;
-    color: rgb(var(--color-neutral-400));
+    color: var(--bf-text-muted);
     transition: color var(--duration-quick) var(--ease-hover);
 }
 
 .bf-search-header:focus-within .bf-search-icon {
-    color: rgb(var(--color-primary-600));
-}
-
-html.dark .bf-search-header:focus-within .bf-search-icon {
-    color: rgb(var(--color-primary-400));
+    color: var(--bf-accent);
 }
 
 /* 显式覆写 @tailwindcss/forms 的 [type="search"] 默认灰框、padding 与聚焦蓝框 */
@@ -183,7 +108,7 @@ html.dark .bf-search-header:focus-within .bf-search-icon {
 #search-query.bf-search-input:focus {
     flex: 1 1 auto;
     min-inline-size: 0;
-    block-size: 2.75rem;
+    min-block-size: 2.75rem;
     margin: 0;
     padding: 0;
     border: 0;
@@ -199,12 +124,8 @@ html.dark .bf-search-header:focus-within .bf-search-icon {
 }
 
 #search-query.bf-search-input::placeholder {
-    color: rgb(var(--color-neutral-400));
+    color: var(--bf-text-muted);
     opacity: 1;
-}
-
-html.dark #search-query.bf-search-input::placeholder {
-    color: rgb(var(--color-neutral-500));
 }
 
 .bf-search-clear {
@@ -215,7 +136,7 @@ html.dark #search-query.bf-search-input::placeholder {
     min-block-size: 1.75rem;
     padding: 0.1875rem 0.5625rem;
     border-radius: 0.4375rem;
-    border: 1px solid rgba(var(--color-neutral-300), 0.85);
+    border: 1px solid var(--bf-border-control);
     background-color: rgba(var(--color-neutral-100), 0.8);
     color: rgb(var(--color-neutral-600));
     font-size: 0.75rem;
@@ -225,8 +146,7 @@ html.dark #search-query.bf-search-input::placeholder {
     transition:
         color var(--duration-quick) var(--ease-hover),
         border-color var(--duration-quick) var(--ease-hover),
-        background-color var(--duration-quick) var(--ease-hover),
-        transform var(--duration-press) var(--ease-out);
+        background-color var(--duration-quick) var(--ease-hover);
 }
 
 .bf-search-clear[hidden] {
@@ -234,7 +154,6 @@ html.dark #search-query.bf-search-input::placeholder {
 }
 
 html.dark .bf-search-clear {
-    border-color: rgba(var(--color-neutral-700), 0.9);
     background-color: rgba(var(--color-neutral-800), 0.85);
     color: rgb(var(--color-neutral-300));
 }
@@ -249,18 +168,13 @@ html.dark .bf-search-clear {
     border-radius: 0.5rem;
     border: 1px solid transparent;
     background: transparent;
-    color: rgb(var(--color-neutral-500));
+    color: var(--bf-text-muted);
     font-size: 0.9375rem;
     cursor: pointer;
     transition:
         color var(--duration-quick) var(--ease-hover),
         background-color var(--duration-quick) var(--ease-hover),
-        border-color var(--duration-quick) var(--ease-hover),
-        transform var(--duration-press) var(--ease-out);
-}
-
-html.dark .bf-search-close {
-    color: rgb(var(--color-neutral-400));
+        border-color var(--duration-quick) var(--ease-hover);
 }
 
 @media (pointer: coarse) {
@@ -276,7 +190,7 @@ html.dark .bf-search-close {
     }
 }
 
-/* 3. 结果列表滚动区：上下对称留白 + scroll-padding-block 彻底杜绝首/末项裁切 */
+/* 3. 结果列表滚动区：标准 scrollbar-color (>= 3:1 对比度) + 旧版 WebKit 安全隔离降级 */
 .bf-search-body {
     flex: 1 1 auto;
     min-block-size: 0;
@@ -285,23 +199,43 @@ html.dark .bf-search-close {
     padding: 0.625rem 0.75rem 0.75rem;
     scroll-padding-block: 0.625rem;
     --scrollbar-track: transparent;
-    --scrollbar-thumb: rgba(var(--color-neutral-400), 0.38);
-    --scrollbar-thumb-radius: 9999px;
-    --scrollbar-track-radius: 9999px;
+    --scrollbar-thumb: rgba(var(--color-neutral-500), 0.8);
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 html.dark .bf-search-body {
-    --scrollbar-thumb: rgba(var(--color-neutral-500), 0.42);
+    --scrollbar-thumb: rgba(var(--color-neutral-400), 0.65);
 }
 
-.bf-search-body::-webkit-scrollbar {
-    width: 6px;
+@media (prefers-contrast: more) {
+    .bf-search-body {
+        --scrollbar-thumb: rgb(var(--color-neutral-700));
+    }
+
+    html.dark .bf-search-body {
+        --scrollbar-thumb: rgb(var(--color-neutral-200));
+    }
 }
 
-.bf-search-body::-webkit-scrollbar-thumb {
-    border-radius: 9999px;
+@supports not (scrollbar-color: auto) {
+    .bf-search-body {
+        scrollbar-width: auto;
+    }
+
+    .bf-search-body::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    .bf-search-body::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+    }
+
+    .bf-search-body::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 9999px;
+    }
 }
 
 .bf-search-results {
@@ -335,8 +269,7 @@ html.dark .bf-search-body {
     transition:
         background-color var(--duration-quick) var(--ease-hover),
         border-color var(--duration-quick) var(--ease-hover),
-        color var(--duration-quick) var(--ease-hover),
-        transform var(--duration-press) var(--ease-out);
+        color var(--duration-quick) var(--ease-hover);
 }
 
 html.dark .bf-search-item {
@@ -382,17 +315,13 @@ html.dark .bf-search-item-title {
 }
 
 .bf-search-item[aria-selected="true"] .bf-search-item-title {
-    color: rgb(var(--color-primary-700));
-}
-
-html.dark .bf-search-item[aria-selected="true"] .bf-search-item-title {
-    color: rgb(var(--color-primary-300));
+    color: var(--bf-accent-strong);
 }
 
 .bf-search-item-external {
     font-size: 0.75rem;
     font-weight: 400;
-    color: rgb(var(--color-neutral-400));
+    color: var(--bf-text-muted);
     overflow-wrap: anywhere;
 }
 
@@ -403,11 +332,7 @@ html.dark .bf-search-item[aria-selected="true"] .bf-search-item-title {
     gap: 0.375rem;
     font-size: 0.75rem;
     line-height: 1.35;
-    color: rgb(var(--color-neutral-500));
-}
-
-html.dark .bf-search-item-meta {
-    color: rgb(var(--color-neutral-400));
+    color: var(--bf-text-muted);
 }
 
 .bf-search-item-badge {
@@ -426,13 +351,8 @@ html.dark .bf-search-item-badge {
 }
 
 .bf-search-item[aria-selected="true"] .bf-search-item-badge {
-    background-color: rgba(var(--color-primary-500), 0.14);
-    color: rgb(var(--color-primary-700));
-}
-
-html.dark .bf-search-item[aria-selected="true"] .bf-search-item-badge {
-    background-color: rgba(var(--color-primary-400), 0.18);
-    color: rgb(var(--color-primary-300));
+    background-color: var(--bf-accent-tint-strong);
+    color: var(--bf-accent-strong);
 }
 
 .bf-search-item-dot {
@@ -448,32 +368,23 @@ html.dark .bf-search-item[aria-selected="true"] .bf-search-item-badge {
     margin: 0.125rem 0 0;
     font-size: 0.8125rem;
     line-height: 1.55;
-    color: rgb(var(--color-neutral-600));
+    color: var(--bf-text-secondary);
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-}
-
-html.dark .bf-search-item-summary {
-    color: rgb(var(--color-neutral-400));
 }
 
 .bf-search-item-arrow {
     flex: 0 0 auto;
     font-size: 0.875rem;
-    color: rgb(var(--color-neutral-400));
-    transition:
-        color var(--duration-quick) var(--ease-hover),
-        transform var(--duration-quick) var(--ease-out);
+    color: var(--bf-text-muted);
+    transition: color var(--duration-quick) var(--ease-hover);
 }
 
 .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
-    color: rgb(var(--color-primary-600));
-}
-
-html.dark .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
-    color: rgb(var(--color-primary-400));
+    color: var(--bf-accent);
 }
 
 /* 4. 空状态 / 无结果状态 */
@@ -485,15 +396,11 @@ html.dark .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
     gap: 0.5rem;
     padding: 2.25rem 1rem;
     text-align: center;
-    color: rgb(var(--color-neutral-500));
+    color: var(--bf-text-muted);
 }
 
 .bf-search-empty[hidden] {
     display: none;
-}
-
-html.dark .bf-search-empty {
-    color: rgb(var(--color-neutral-400));
 }
 
 .bf-search-empty-icon {
@@ -515,7 +422,7 @@ html.dark .bf-search-empty {
     max-inline-size: 24rem;
 }
 
-/* 5. 底部状态与桌面快捷键提示栏（自然承接列表滚动下沿） */
+/* 5. 底部状态与桌面快捷键提示栏 */
 .bf-search-footer {
     flex: 0 0 auto;
     display: flex;
@@ -524,16 +431,14 @@ html.dark .bf-search-empty {
     gap: 0.75rem;
     min-block-size: 2.25rem;
     padding: 0.4375rem 1rem;
-    border-top: 1px solid rgba(var(--color-neutral-200), 0.85);
+    border-top: 1px solid var(--bf-border-subtle);
     background-color: rgba(var(--color-neutral-50), 0.6);
     font-size: 0.75rem;
-    color: rgb(var(--color-neutral-500));
+    color: var(--bf-text-muted);
 }
 
 html.dark .bf-search-footer {
-    border-top-color: rgba(var(--color-neutral-700), 0.7);
-    background-color: rgba(15, 23, 42, 0.28);
-    color: rgb(var(--color-neutral-400));
+    background-color: rgba(var(--color-neutral-900), 0.28);
 }
 
 .bf-search-status {
@@ -561,10 +466,10 @@ html.dark .bf-search-footer {
     align-items: center;
     justify-content: center;
     min-inline-size: 1.25rem;
-    block-size: 1.25rem;
+    min-block-size: 1.25rem;
     padding-inline: 0.3125rem;
     border-radius: 0.3125rem;
-    border: 1px solid rgba(var(--color-neutral-300), 0.9);
+    border: 1px solid var(--bf-border-control);
     background-color: rgba(var(--color-neutral), 0.9);
     font-family: inherit;
     font-size: 0.6875rem;
@@ -573,12 +478,11 @@ html.dark .bf-search-footer {
 }
 
 html.dark .bf-search-kbd {
-    border-color: rgba(var(--color-neutral-700), 0.95);
     background-color: rgba(var(--color-neutral-800), 0.95);
     color: rgb(var(--color-neutral-300));
 }
 
-@media (max-width: 639px), (pointer: coarse) {
+@media (width < 640px), (pointer: coarse) {
     .bf-search-hints {
         display: none;
     }
@@ -588,18 +492,12 @@ html.dark .bf-search-kbd {
     }
 }
 
-/* 6. 细指针悬停门控、按压微反馈与键盘焦点管理 */
+/* 6. 细指针悬停门控与按压微反馈 */
 @media (hover: hover) and (pointer: fine) {
     .bf-search-clear:hover {
-        color: rgb(var(--color-primary-600));
-        border-color: rgba(var(--color-primary-500), 0.5);
-        background-color: rgba(var(--color-primary-500), 0.08);
-    }
-
-    html.dark .bf-search-clear:hover {
-        color: rgb(var(--color-primary-400));
-        border-color: rgba(var(--color-primary-400), 0.5);
-        background-color: rgba(var(--color-primary-400), 0.12);
+        color: var(--bf-accent);
+        border-color: var(--bf-accent-border);
+        background-color: var(--bf-accent-tint);
     }
 
     .bf-search-close:hover {
@@ -608,11 +506,27 @@ html.dark .bf-search-kbd {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    .bf-search-clear,
+    .bf-search-close,
+    .bf-search-item {
+        transition:
+            color var(--duration-quick) var(--ease-hover),
+            border-color var(--duration-quick) var(--ease-hover),
+            background-color var(--duration-quick) var(--ease-hover),
+            transform var(--duration-press) var(--ease-out);
+    }
+
+    .bf-search-item-arrow {
+        transition:
+            color var(--duration-quick) var(--ease-hover),
+            transform var(--duration-quick) var(--ease-out);
+    }
+
     .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
         transform: translateX(2px);
     }
 
-    [dir="rtl"] .bf-search-item[aria-selected="true"] .bf-search-item-arrow {
+    .bf-search-item[aria-selected="true"] .bf-search-item-arrow:dir(rtl) {
         transform: translateX(-2px);
     }
 
@@ -626,35 +540,15 @@ html.dark .bf-search-kbd {
     }
 }
 
-:is(.bf-search-clear, .bf-search-close, .bf-search-item):focus:not(:focus-visible) {
-    outline: none;
-    box-shadow: none;
-}
-
-/* 7. 减弱动效与高对比度强制配色兜底 */
-@media (prefers-reduced-motion: reduce) {
-    dialog.bf-search-dialog {
-        --search-open-dur: var(--duration-micro);
-        --search-close-dur: var(--duration-micro);
-    }
-
-    dialog.bf-search-dialog::backdrop,
-    dialog.bf-search-dialog:modal:where(:not([data-closing]))::backdrop {
-        transition-property: background-color, display, overlay;
-        transition-duration: var(--duration-micro);
-    }
-
-    .bf-search-item,
-    .bf-search-item-arrow,
-    .bf-search-clear,
-    .bf-search-close {
-        transition: color var(--duration-micro) ease, background-color var(--duration-micro) ease, border-color var(--duration-micro) ease;
-    }
-}
-
+/* 7. 高对比度强制配色兜底（恢复搜索输入框焦点环） */
 @media (forced-colors: active) {
-    dialog.bf-search-dialog {
-        border: 1px solid CanvasText;
+    .bf-search-header:focus-within {
+        border-bottom-color: Highlight;
+    }
+
+    #search-query.bf-search-input:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
     }
 
     .bf-search-item[aria-selected="true"] {

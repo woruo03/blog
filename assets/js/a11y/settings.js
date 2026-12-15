@@ -14,12 +14,7 @@ const ALLOWED_SCHEMES = new Set(
         .filter(Boolean),
 );
 
-let onFontSizeChange = null;
 let settings = null;
-
-export function setFontSizeChangeHook(fn) {
-    onFontSizeChange = fn;
-}
 
 export const normalizeColorScheme = (value) => {
     const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -28,6 +23,7 @@ export const normalizeColorScheme = (value) => {
 };
 
 export const clampOpacity = (value) => {
+    if (value == null || value === "") return 50;
     const num = Number(value);
     return Number.isFinite(num)
         ? Math.min(90, Math.max(15, Math.round(num)))
@@ -76,7 +72,10 @@ const applyHeroOpacityRoot = (value) => {
             "--bf-hero-bg-opacity",
         ) !== next
     ) {
-        document.documentElement.style.setProperty("--bf-hero-bg-opacity", next);
+        document.documentElement.style.setProperty(
+            "--bf-hero-bg-opacity",
+            next,
+        );
     }
 };
 const applyHeroBannerRoot = (mode) => setRootDataset("heroBanner", mode);
@@ -90,6 +89,14 @@ const applyFontSizeRoot = (size) => {
 };
 const applyUnderlineRoot = (enabled) =>
     setRootDataset("underlineLinks", enabled ? "true" : "false");
+const applyZenModeRoot = (enabled) =>
+    setRootDataset("zenMode", enabled ? "true" : "false");
+
+export const isArticlePage = () =>
+    Boolean(
+        document.getElementById("single_header") &&
+            document.querySelector(".article-content"),
+    );
 
 export const FEATURES = {
     colorScheme: {
@@ -150,10 +157,7 @@ export const FEATURES = {
         default: "default",
         normalize: normalizeFontSize,
         applyRoot: applyFontSizeRoot,
-        apply: (size) => {
-            applyFontSizeRoot(size);
-            onFontSizeChange?.();
-        },
+        apply: applyFontSizeRoot,
     },
     underlineLinks: {
         default: false,
@@ -164,22 +168,23 @@ export const FEATURES = {
     zenMode: {
         default: false,
         normalize: Boolean,
+        applyRoot: applyZenModeRoot,
         apply: (enabled) => {
-            if (
-                !document.getElementById("single_header") ||
-                !document.querySelector(".article-content")
-            ) {
-                return;
-            }
             const target = Boolean(enabled);
+            applyZenModeRoot(target);
+            if (!isArticlePage()) return;
+
             const isActive = Boolean(
                 document.body?.classList.contains("zen-mode-enable"),
             );
             if (target === isActive) return;
 
             const zenBtn = document.getElementById("zen-mode-button");
-            if (zenBtn && typeof window._toggleZenMode === "function") {
-                window._toggleZenMode(zenBtn, { scrollToHeader: false });
+            if (typeof window._toggleZenMode === "function") {
+                window._toggleZenMode(zenBtn, {
+                    scrollToHeader: false,
+                    force: target,
+                });
             } else {
                 document.body?.classList.toggle("zen-mode-enable", target);
             }

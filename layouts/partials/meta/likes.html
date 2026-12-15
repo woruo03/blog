@@ -11,14 +11,16 @@
   {{ if $id }}
     {{ if eq $scope "single" }}
       {{/* 单篇文章：可点击点赞的一体化交互组件 */}}
-      <span>
+      <span class="relative inline-flex items-center">
         <button
           id="button_likes"
           type="button"
           data-post-id="{{ $id }}"
           data-liked="false"
           data-title-like="{{ i18n "article.like" | default "点赞" }}"
-          data-title-liked="{{ i18n "article.liked" | default "已赞 (再次点击取消)" }}"
+          data-title-liked="{{ i18n "article.liked_title" | default "已赞 (再次点击取消)" }}"
+          data-failed="{{ i18n "article.like_failed" | default "点赞失败，请稍后再试" }}"
+          aria-label="{{ i18n "article.like" | default "点赞" }}"
           aria-pressed="false"
           title="{{ i18n "article.like" | default "点赞" }}"
           class="article-meta-stat t-like group gap-1 text-neutral-500 dark:text-neutral-400 cursor-pointer select-none px-1.5 py-0.5 rounded">
@@ -43,6 +45,7 @@
             >0</span
           >
         </button>
+        <span id="button_likes_tip" class="bf-like-tip" aria-hidden="true">{{ i18n "article.like_failed" | default "点赞失败，请稍后再试" }}</span>
         {{/* 动态读屏活动区移出 button 外部，完全遵循 WAI-ARIA 规范 */}}
         <span id="likes_live_{{ $id }}" class="sr-only" aria-live="polite" aria-atomic="true"></span>
       </span>

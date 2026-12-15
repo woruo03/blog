@@ -50,11 +50,11 @@
 
 {{- if not $backgroundURL -}}
   {{- with $background -}}
-    {{- $backgroundURL = .RelPermalink -}}
     {{- if not (or $disableImageOptimization (eq .MediaType.SubType "svg")) -}}
       {{- $size := site.Store.Get "backgroundImageWidth" -}}
-      {{- $backgroundURL = (partial "functions/resize.html" (dict "resource" . "spec" $size)).RelPermalink -}}
+      {{- $background = partial "functions/resize.html" (dict "resource" . "spec" $size) -}}
     {{- end -}}
+    {{- $backgroundURL = $background.RelPermalink -}}
   {{- end -}}
 {{- end -}}
 
@@ -87,11 +87,11 @@
 
 {{- if not $bannerURL -}}
   {{- with $banner -}}
-    {{- $bannerURL = .RelPermalink -}}
     {{- if not (or $disableImageOptimization (eq .MediaType.SubType "svg")) -}}
       {{- $size := site.Store.Get "backgroundImageWidth" -}}
-      {{- $bannerURL = (partial "functions/resize.html" (dict "resource" . "spec" $size)).RelPermalink -}}
+      {{- $banner = partial "functions/resize.html" (dict "resource" . "spec" $size) -}}
     {{- end -}}
+    {{- $bannerURL = $banner.RelPermalink -}}
   {{- end -}}
 {{- end -}}
 

@@ -12,7 +12,7 @@
         <span class="bf-series__title">
           {{ $seriesTerm.LinkTitle }} · {{ i18n "article.part_of_series" }}
         </span>
-        <span class="bf-series__count">{{ len $all }} 篇</span>
+        <span class="bf-series__count">{{ len $all }} {{ i18n "article.count_unit" | default "篇" }}</span>
       </summary>
       <ol class="bf-series__list not-prose">
         {{ range $idx, $post := $all }}

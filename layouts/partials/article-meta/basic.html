@@ -11,8 +11,8 @@
   {{ $meta := newScratch }}
 
   {{/* Gather partials for this context */}}
-  {{ $shouldShowDate := .Params.showDate | default (site.Params.article.showDate | default true) }}
-  {{ if and (.Params.showDateOnlyInArticle | default (site.Params.article.showDateOnlyInArticle | default false)) (ne $scope "single") }}
+  {{ $shouldShowDate := partial "functions/page-bool.html" (dict "page" . "key" "showDate" "section" "article" "default" true) }}
+  {{ if and (partial "functions/page-bool.html" (dict "page" . "key" "showDateOnlyInArticle" "section" "article")) (ne $scope "single") }}
     {{ $shouldShowDate = false }}
   {{ end }}
 
@@ -20,22 +20,23 @@
     {{ $meta.Add "partials" (slice (partial "meta/date.html" .Date)) }}
   {{ end }}
 
-  {{ if and (.Params.showDateUpdated | default (site.Params.article.showDateUpdated | default false)) (not .Lastmod.IsZero) (ne (partial "functions/date.html" .Date) (partial "functions/date.html" .Lastmod)) }}
+  {{ if and (partial "functions/page-bool.html" (dict "page" . "key" "showDateUpdated" "section" "article")) (not .Lastmod.IsZero) (ne (partial "functions/date.html" .Date) (partial "functions/date.html" .Lastmod)) }}
     {{ $meta.Add "partials" (slice (partial "meta/date-updated.html" .Lastmod)) }}
   {{ end }}
 
-  {{ if and (.Params.showWordCount | default (site.Params.article.showWordCount | default false)) (ne .WordCount 0) }}
+  {{ if and (partial "functions/page-bool.html" (dict "page" . "key" "showWordCount" "section" "article")) (ne .WordCount 0) }}
     {{ $meta.Add "partials" (slice (partial "meta/word-count.html" .)) }}
   {{ end }}
 
-  {{ if and (.Params.showReadingTime | default (site.Params.article.showReadingTime | default true)) (ne .ReadingTime 0) }}
+  {{ if and (partial "functions/page-bool.html" (dict "page" . "key" "showReadingTime" "section" "article" "default" true)) (ne .ReadingTime 0) }}
     {{ $meta.Add "partials" (slice (partial "meta/reading-time.html" .)) }}
   {{ end }}
 
   {{ $isArticle := partial "functions/is-article.html" . }}
-  {{ $scopeCfg := cond (eq $scope "single") site.Params.article site.Params.list }}
-  {{ $showViews := cond (isset .Params "showviews") .Params.showViews (and $isArticle ($scopeCfg.showViews | default false)) }}
-  {{ $showLikes := cond (isset .Params "showlikes") .Params.showLikes (and $isArticle ($scopeCfg.showLikes | default false)) }}
+  {{ $scopeKey := cond (eq $scope "single") "article" (cond (eq $scope "term") "term" (cond (eq $scope "terms") "taxonomy" "list")) }}
+  {{ $scopeCfg := index site.Params $scopeKey | default dict }}
+  {{ $showViews := cond (isset .Params "showviews") (eq .Params.showViews true) (and $isArticle ($scopeCfg.showViews | default false)) }}
+  {{ $showLikes := cond (isset .Params "showlikes") (eq .Params.showLikes true) (and $isArticle ($scopeCfg.showLikes | default false)) }}
 
   {{ if and (not .Params.externalURL) $showViews }}
     {{ $meta.Add "partials" (slice (partial "meta/views.html" .)) }}
@@ -45,7 +46,7 @@
     {{ $meta.Add "partials" (slice (partial "meta/likes.html" (dict "context" . "scope" $scope))) }}
   {{ end }}
 
-  {{ $showEdit := cond (isset .Params "showedit") .Params.showEdit (and $isArticle (site.Params.article.showEdit | default false)) }}
+  {{ $showEdit := cond (isset .Params "showedit") (eq .Params.showEdit true) (and $isArticle (site.Params.article.showEdit | default false)) }}
   {{ if and (eq $scope "single") $showEdit }}
     {{ $meta.Add "partials" (slice (partial "meta/edit.html" .)) }}
   {{ end }}
@@ -53,11 +54,11 @@
   {{/* ZenMode 按钮与草稿状态徽章均已移至单页主标题行（single.html），此处仅渲染元数据切片 */}}
   {{ with $meta.Get "partials" }}
     <div class="flex flex-row flex-wrap items-center">
-      {{ delimit . "<span class=\"px-2 text-primary-500\">&middot;</span>" | safeHTML }}
+      {{ delimit . "<span class=\"px-2 text-primary-500\" aria-hidden=\"true\">&middot;</span>" | safeHTML }}
     </div>
   {{ end }}
 
-  {{ if .Params.showAuthorsBadges | default (site.Params.article.showAuthorsBadges | default false) }}
+  {{ if partial "functions/page-bool.html" (dict "page" . "key" "showAuthorsBadges" "section" "article") }}
     {{ with $context.GetTerms "authors" }}
       <div class="flex flex-row flex-wrap items-center">
         {{ range $i, $a := . }}
@@ -69,10 +70,10 @@
   {{ end }}
 
   {{/* Output taxonomies */}}
-  {{ if .Params.showTaxonomies | default (site.Params.article.showTaxonomies | default false) }}
-    {{ $showCategories := $context.Params.showCategories | default (site.Params.article.showCategories | default true) }}
-    {{ $useSecondaryColor := $context.Params.showCategoriesInSecondaryColor | default (site.Params.article.showCategoriesInSecondaryColor | default false) }}
-    {{ $showTags := $context.Params.showTags | default (site.Params.article.showTags | default true) }}
+  {{ if partial "functions/page-bool.html" (dict "page" . "key" "showTaxonomies" "section" "article") }}
+    {{ $showCategories := partial "functions/page-bool.html" (dict "page" $context "key" "showCategories" "section" "article" "default" true) }}
+    {{ $useSecondaryColor := partial "functions/page-bool.html" (dict "page" $context "key" "showCategoriesInSecondaryColor" "section" "article") }}
+    {{ $showTags := partial "functions/page-bool.html" (dict "page" $context "key" "showTags" "section" "article" "default" true) }}
     {{ $taxBadges := slice }}
     {{ range $taxonomy, $_ := site.Taxonomies }}
       {{ if or (eq $taxonomy "authors") (eq $taxonomy "series") }}

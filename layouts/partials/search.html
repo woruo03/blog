@@ -57,7 +57,7 @@
       </button>
     </header>
 
-    <section class="bf-search-body{{ if site.Params.enableStyledScrollbar | default true }} bf-scrollbar{{ end }}">
+    <section class="bf-search-body{{ if partial "functions/page-bool.html" (dict "key" "enableStyledScrollbar" "default" true) }} bf-scrollbar{{ end }}">
       <ul id="search-results" class="bf-search-results" role="listbox" aria-label="{{ $placeholder }}" hidden></ul>
       <div id="search-empty" class="bf-search-empty" data-state="idle">
         <span class="bf-search-empty-icon" aria-hidden="true">{{ partial "icon.html" "search" }}</span>

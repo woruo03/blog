@@ -7,11 +7,10 @@
   {{ $scope := .Scratch.Get "scope" }}
   {{ $scopeKey := cond (eq $scope "single") "article" (cond (eq $scope "terms") "taxonomy" $scope) }}
   {{ $scopeParams := index site.Params $scopeKey | default dict }}
-  {{ $shouldBlur := cond (isset $.Params "layoutbackgroundblur") $.Params.layoutBackgroundBlur (cond (isset $scopeParams "layoutbackgroundblur") $scopeParams.layoutBackgroundBlur true) }}
-  {{ $shouldAddHeaderSpace := cond (isset $.Params "layoutbackgroundheaderspace") $.Params.layoutBackgroundHeaderSpace (cond (isset $scopeParams "layoutbackgroundheaderspace") $scopeParams.layoutBackgroundHeaderSpace true) }}
+  {{ $shouldBlur := partial "functions/page-bool.html" (dict "page" . "key" "layoutBackgroundBlur" "section" $scopeKey "default" true) }}
+  {{ $shouldAddHeaderSpace := partial "functions/page-bool.html" (dict "page" . "key" "layoutBackgroundHeaderSpace" "section" $scopeKey "default" true) }}
   {{ $blurStyle := $.Params.layoutBackgroundBlurStyle | default ($scopeParams.layoutBackgroundBlurStyle | default "fade") }}
   {{ $isClassic := eq $blurStyle "classic" }}
-  {{ $alg := site.Params.fingerprintAlgorithm | default "sha512" }}
 
   {{- $caption := .Params.featureimagecaption | default "" -}}
   {{- $alt := .Page.Params.alt | default .Page.Title -}}
@@ -24,7 +23,7 @@
     <div
       id="hero-background"
       aria-hidden="true"
-      {{ if and (not $isClassic) $shouldBlur }}data-scroll-fade="true" {{ end }}class="{{ if not $isClassic }}hero-canvas-fade {{ end }}pointer-events-none fixed inset-x-0 top-0 h-[800px] single_hero_background nozoom">
+      {{ if and (not $isClassic) $shouldBlur }}data-scroll-fade="true" data-fade-distance="500" {{ end }}class="{{ if not $isClassic }}hero-canvas-fade {{ end }}pointer-events-none fixed inset-x-0 top-0 h-[800px] single_hero_background nozoom">
       <img
         id="background-image"
         src="{{ . }}"
@@ -42,29 +41,12 @@
       {{ end }}
     </div>
 
-    {{ if $shouldBlur }}
-      {{ if $isClassic }}
-        <div
-          id="background-blur"
-          aria-hidden="true"
-          class="fixed opacity-0 inset-x-0 top-0 h-full single_hero_background nozoom backdrop-blur-xl bg-neutral-100/75 dark:bg-neutral-800/60"></div>
-        {{ $backgroundBlur := resources.Get "js/background-blur.js" | resources.Minify | resources.Fingerprint $alg }}
-        <script
-          defer
-          fetchpriority="low"
-          src="{{ $backgroundBlur.RelPermalink }}"
-          integrity="{{ $backgroundBlur.Data.Integrity }}"
-          data-blur-id="background-blur"></script>
-      {{ else }}
-        {{ $heroFade := resources.Get "js/hero-scroll-fade.js" | resources.Minify | resources.Fingerprint $alg }}
-        <script
-          defer
-          fetchpriority="low"
-          src="{{ $heroFade.RelPermalink }}"
-          integrity="{{ $heroFade.Data.Integrity }}"
-          data-hero-id="hero-background"
-          data-fade-distance="500"></script>
-      {{ end }}
+    {{ if and $shouldBlur $isClassic }}
+      <div
+        id="background-blur"
+        aria-hidden="true"
+        data-blur-target="true"
+        class="fixed opacity-0 inset-x-0 top-0 h-full single_hero_background nozoom backdrop-blur-xl bg-neutral-100/75 dark:bg-neutral-800/60"></div>
     {{ end }}
   {{- end -}}
 

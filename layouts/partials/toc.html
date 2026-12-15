@@ -8,7 +8,7 @@
   </div>
 </div>
 <details class="bf-disclosure toc-inside mt-0 mb-5 overflow-hidden rounded-lg -ms-5 lg:hidden">
-  <summary class="bf-disclosure__summary toc-inside__summary lg:hidden">
+  <summary class="bf-disclosure__summary toc-inside__summary">
     <span class="t-acc-chevron" aria-hidden="true">{{ partial "icon.html" "chevron-down" }}</span>
     <span>{{ i18n "article.table_of_contents" }}</span>
   </summary>
@@ -16,9 +16,3 @@
     {{ replace (.TableOfContents | emojify) `id="TableOfContents"` (printf `id="TableOfContentsMobile" aria-label="%s"` $tocLabel) | safeHTML }}
   </div>
 </details>
-
-{{ if site.Params.smartTOC }}
-  {{- $alg := site.Params.fingerprintAlgorithm | default "sha512" -}}
-  {{- $smartTocJs := resources.Get "js/smart-toc.js" | resources.Minify | resources.Fingerprint $alg -}}
-  <script defer src="{{ $smartTocJs.RelPermalink }}" integrity="{{ $smartTocJs.Data.Integrity }}"></script>
-{{ end }}

@@ -12,8 +12,9 @@
 
 {{ $title := .Get "title" | default (.Get "header") }}
 {{ $icon := .Get "icon" }}
-{{ $md := .Get "md" | default true }}
-{{ $isMd := and (ne $md false) (ne $md "false") }}
+{{ $rawMd := .Get "md" }}
+{{ $hasMd := and (ne $rawMd nil) (ne (printf "%v" $rawMd) "") }}
+{{ $isMd := cond $hasMd (and (ne $rawMd false) (ne (printf "%v" $rawMd) "false")) true }}
 {{ $open := .Get "open" | default false }}
 {{ $isOpen := or (eq $open true) (eq $open "true") }}
 {{ $align := .Get "align" }}

@@ -1,6 +1,4 @@
-{{/* Giscus 评论系统：声明式配置 + 外置懒加载与日夜换肤脚本 */}}
-{{- $alg := site.Params.fingerprintAlgorithm | default "sha512" -}}
-{{- $giscusJs := resources.Get "js/giscus.js" | resources.Minify | resources.Fingerprint $alg -}}
+{{/* Giscus 评论系统：声明式配置（懒加载与日夜换肤由 article.bundle.js 内的 giscus.js 驱动） */}}
 <div id="comments" class="pt-4">
   <div
     class="giscus"
@@ -14,5 +12,4 @@
     data-emit-metadata="0"
     data-input-position="bottom"
     data-lang="zh-CN"></div>
-  <script defer src="{{ $giscusJs.RelPermalink }}" integrity="{{ $giscusJs.Data.Integrity }}"></script>
 </div>

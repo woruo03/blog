@@ -1,14 +1,15 @@
 {{- with strings.TrimRight "/" (site.Params.mediaOrigin | default "") -}}
   {{- $origin := . -}}
   {{- $usesMedia := false -}}
-  {{- $showCardFeatureImage := cond (isset site.Params.list "showcardfeatureimage") site.Params.list.showcardfeatureimage true -}}
+  {{- $showCardFeatureImage := partial "functions/page-bool.html" (dict "key" "showCardFeatureImage" "section" "list" "default" true) -}}
   {{- $showPageHero := false -}}
   {{- if $.IsHome -}}
     {{- $showPageHero = eq (site.Params.homepage.layout | default "") "background" -}}
   {{- else if $.IsPage -}}
-    {{- $showPageHero = cond (isset $.Params "showhero") $.Params.showHero (site.Params.article.showHero | default false) -}}
+    {{- $showPageHero = partial "functions/page-bool.html" (dict "page" $ "key" "showHero" "section" "article") -}}
   {{- else -}}
-    {{- $showPageHero = cond (isset $.Params "showhero") $.Params.showHero (site.Params.list.showHero | default false) -}}
+    {{- $scopeKey := cond (eq $.Kind "taxonomy") "taxonomy" (cond (eq $.Kind "term") "term" "list") -}}
+    {{- $showPageHero = partial "functions/page-bool.html" (dict "page" $ "key" "showHero" "section" $scopeKey) -}}
   {{- end -}}
   {{- $pageFeature := partial "functions/feature-image.html" $ | default "" -}}
   {{- if or (and $showPageHero (strings.HasPrefix $pageFeature $origin)) (strings.Contains $.RawContent $origin) -}}

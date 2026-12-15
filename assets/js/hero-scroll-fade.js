@@ -1,44 +1,44 @@
 // assets/js/hero-scroll-fade.js
-// 优先交由 CSS Scroll-Driven Animation 在合成层驱动，仅对不支持该特性的浏览器提供 rAF 降级监听
-(function () {
-    "use strict";
+// 优先交由 CSS Scroll-Driven Animation 驱动（同步 --bf-hero-fade-dist），仅对不支持该特性的浏览器提供 rAF 降级，并在减弱动效下停用
 
-    const script =
-        document.currentScript ||
-        document.querySelector("script[data-hero-id]");
-    if (!script) return;
+import {
+    getReducedMotionQuery,
+    onDomReady,
+    supportsScrollTimeline,
+} from "./shared/top-layer.js";
 
-    if (
-        window.CSS &&
-        typeof window.CSS.supports === "function" &&
-        window.CSS.supports(
-            "(animation-timeline: scroll()) and (animation-range: 0% 100%)",
-        )
-    ) {
+function initHeroScrollFade() {
+    const legacyScript = document.querySelector("script[data-hero-id]");
+    const target =
+        document.querySelector('#hero-background[data-scroll-fade="true"]') ||
+        (legacyScript
+            ? document.getElementById(legacyScript.getAttribute("data-hero-id"))
+            : null);
+    if (!target) return;
+
+    const rawDistance = Number(
+        target.dataset.fadeDistance ||
+            legacyScript?.getAttribute("data-fade-distance"),
+    );
+    const distance =
+        Number.isFinite(rawDistance) && rawDistance > 0 ? rawDistance : 500;
+
+    target.style.setProperty("--bf-hero-fade-dist", `${distance}px`);
+
+    if (supportsScrollTimeline(true)) {
         return;
     }
 
-    const target = document.getElementById(
-        script.getAttribute("data-hero-id"),
-    );
-    if (!target) return;
-
-    const rawDistance = Number(script.getAttribute("data-fade-distance"));
-    const baseDistance =
-        Number.isFinite(rawDistance) && rawDistance > 0 ? rawDistance : 500;
-    const reducedMotionMq =
-        window.matchMedia &&
-        window.matchMedia("(prefers-reduced-motion: reduce)");
-    let distance = reducedMotionMq?.matches
-        ? Math.min(baseDistance, 250)
-        : baseDistance;
-
-    let ticking = false;
+    const reducedMotionMq = getReducedMotionQuery();
+    let rafId = null;
     let lastOpacity = -1;
+    let active = false;
 
     const update = () => {
-        ticking = false;
-        if (document.documentElement.dataset.heroBg === "off") return;
+        rafId = null;
+        if (!active || document.documentElement.dataset.heroBg === "off") {
+            return;
+        }
 
         const scrollY =
             window.scrollY ?? document.documentElement.scrollTop ?? 0;
@@ -53,25 +53,53 @@
     };
 
     const requestUpdate = () => {
-        if (ticking) return;
-        ticking = true;
-        window.requestAnimationFrame(update);
+        if (!active || rafId !== null) return;
+        rafId = window.requestAnimationFrame(update);
     };
 
-    if (reducedMotionMq?.addEventListener) {
-        reducedMotionMq.addEventListener("change", (event) => {
-            distance = event.matches
-                ? Math.min(baseDistance, 250)
-                : baseDistance;
-            lastOpacity = -1;
-            requestUpdate();
-        });
+    const onRefresh = () => {
+        if (!active) return;
+        lastOpacity = -1;
+        if (rafId !== null) {
+            window.cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        update();
+    };
+
+    const enable = () => {
+        if (active) return;
+        active = true;
+        lastOpacity = -1;
+        window.addEventListener("scroll", requestUpdate, { passive: true });
+        window.addEventListener("pageshow", onRefresh);
+        window.addEventListener("bf:hero-settings-change", onRefresh);
+        requestUpdate();
+    };
+
+    const disable = () => {
+        if (!active) return;
+        active = false;
+        window.removeEventListener("scroll", requestUpdate);
+        window.removeEventListener("pageshow", onRefresh);
+        window.removeEventListener("bf:hero-settings-change", onRefresh);
+        if (rafId !== null) {
+            window.cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        lastOpacity = -1;
+        target.style.opacity = "";
+        target.style.visibility = "";
+    };
+
+    if (!reducedMotionMq?.matches) {
+        enable();
     }
 
-    window.addEventListener("scroll", requestUpdate, { passive: true });
-    window.addEventListener("bf:hero-settings-change", () => {
-        lastOpacity = -1;
-        update();
+    reducedMotionMq?.addEventListener?.("change", (event) => {
+        if (event.matches) disable();
+        else enable();
     });
-    requestUpdate();
-})();
+}
+
+onDomReady(initHeroScrollFade);

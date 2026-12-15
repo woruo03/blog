@@ -1,5 +1,5 @@
 // assets/js/stats/single-article.js
-// 单篇文章交互：首屏拉取、克制点赞微动效、防抖/保活并发状态机与跨标签页实时同步
+// 单篇文章交互：首屏拉取、克制点赞微动效、串行 1-in-flight 防抖/保活状态机、失败显式反馈与跨标签页安全同步
 
 import {
     formatNum,
@@ -16,6 +16,8 @@ import {
 } from "./utils.js";
 import { setupViewRecorder } from "./view-recorder.js";
 
+const FALLBACK_PLACEHOLDER = "–";
+
 export function initSingleArticle({ visitorId, isAdminBypass }) {
     const singleHeader = document.getElementById("single_header");
     if (!singleHeader) return null;
@@ -30,36 +32,79 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
 
     const viewsNodes = queryStatNodes("views_", rawId);
     const likesNodes = queryStatNodes("likes_", rawId);
-    const likeLabelEl = document.getElementById("button_likes_label");
+    const likeTipEl = document.getElementById("button_likes_tip");
     const liveRegion = document.getElementById("likes_live_" + rawId);
 
     const storageKeyView = "viewed_" + rawId;
     const storageKeyLike = "liked_" + rawId;
+
+    const titleLike = likeBtn?.getAttribute("data-title-like") || "点赞";
+    const titleLiked =
+        likeBtn?.getAttribute("data-title-liked") || "已赞 (再次点击取消)";
+    const rawFailedAttr = likeBtn?.getAttribute("data-failed") || "";
+    const titleFailed =
+        (rawFailedAttr && rawFailedAttr !== "true" ? rawFailedAttr : "") ||
+        likeTipEl?.textContent?.trim() ||
+        "点赞失败，请稍后再试";
+    if (likeBtn && rawFailedAttr && rawFailedAttr !== "true") {
+        likeBtn.removeAttribute("data-failed");
+    }
 
     let isLiked = getStorage(storageKeyLike) === "true";
     let initialLiked = isLiked;
     let currentLikes = 0;
     let confirmedLikes = 0;
     let lastRenderedLikes = null;
+    let hasLoadedStats = false;
     let hasUserInteracted = false;
+    let hasExternalSync = false;
     let hasLikedSettled = false;
     let maxRenderedViews = -1;
 
     let debounceTimer = null;
     let burstTimer = null;
-    let inflightController = null;
+    let failTipTimer = null;
+    let inflight = false;
     let inflightTargetLiked = null;
+    let queuedAfterInflight = false;
     let likeRequestSeq = 0;
     let isUnloading = false;
     let lastLiveMsg = "";
-
-    const titleLike = likeBtn?.getAttribute("data-title-like") || "点赞";
-    const titleLiked =
-        likeBtn?.getAttribute("data-title-liked") || "已赞 (再次点击取消)";
+    let cachedParticleMetrics = null;
 
     const setLikeStorage = (liked) => {
+        const stored = getStorage(storageKeyLike) === "true";
+        if (liked === stored) return;
         if (liked) setStorage(storageKeyLike, "true");
         else removeStorage(storageKeyLike);
+    };
+
+    const announceLive = (msg) => {
+        if (!liveRegion || !msg) return;
+        const next = msg === lastLiveMsg ? msg + "\u00A0" : msg;
+        lastLiveMsg = next;
+        liveRegion.textContent = next;
+    };
+
+    const clearLikeFailed = () => {
+        if (failTipTimer) {
+            clearTimeout(failTipTimer);
+            failTipTimer = null;
+        }
+        likeBtn?.removeAttribute("data-failed");
+    };
+
+    const showLikeFailed = (msg = titleFailed) => {
+        if (likeTipEl) likeTipEl.textContent = msg;
+        if (likeBtn) {
+            likeBtn.setAttribute("data-failed", "true");
+            if (failTipTimer) clearTimeout(failTipTimer);
+            failTipTimer = window.setTimeout(() => {
+                failTipTimer = null;
+                likeBtn.removeAttribute("data-failed");
+            }, 2500);
+        }
+        announceLive(msg);
     };
 
     const renderLikesCount = (count, { animate = false } = {}) => {
@@ -71,6 +116,11 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         likesNodes.forEach((el) =>
             unpulse(el, text, { animate: shouldAnimate, dir }),
         );
+    };
+
+    const renderLikesPlaceholder = () => {
+        lastRenderedLikes = null;
+        likesNodes.forEach((el) => unpulse(el, FALLBACK_PLACEHOLDER));
     };
 
     function updateViews(count, { animate = false } = {}) {
@@ -98,13 +148,20 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         if (!likeBtn || prefersReducedMotion()) return;
         clearLikeCelebration();
 
-        const cs = getComputedStyle(likeBtn);
-        const baseDist =
-            parseFloat(cs.getPropertyValue("--like-particle-dist")) || 14;
-        const baseDur = parseCssMs(
-            cs.getPropertyValue("--like-particle-dur"),
-            520,
-        );
+        if (!cachedParticleMetrics) {
+            const cs = getComputedStyle(likeBtn);
+            cachedParticleMetrics = {
+                baseDist:
+                    parseFloat(cs.getPropertyValue("--like-particle-dist")) ||
+                    14,
+                baseDur: parseCssMs(
+                    cs.getPropertyValue("--like-particle-dur"),
+                    520,
+                ),
+            };
+        }
+
+        const { baseDist, baseDur } = cachedParticleMetrics;
         const dots = likeBtn.querySelectorAll(".t-like-particles i");
         const total = dots.length || 8;
 
@@ -140,16 +197,10 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         likeBtn.setAttribute("data-liked", String(liked));
         likeBtn.classList.toggle("liked", liked);
         likeBtn.setAttribute("aria-pressed", String(liked));
-        const label = liked ? titleLiked : titleLike;
-        if (likeLabelEl) {
-            likeLabelEl.textContent = label + " ";
-        }
-        likeBtn.setAttribute("title", label);
-        if (liveRegion && liveMsg) {
-            const msg = liveMsg === lastLiveMsg ? liveMsg + "\u00A0" : liveMsg;
-            lastLiveMsg = msg;
-            liveRegion.textContent = msg;
-        }
+        // 保持静态无障碍名称（aria-label="点赞"），仅更新视觉悬停 title，避免与 aria-pressed 冲突
+        likeBtn.setAttribute("title", liked ? titleLiked : titleLike);
+        if (liveMsg) announceLive(liveMsg);
+
         if (celebrate && liked) {
             triggerLikeCelebration();
         } else if (!liked) {
@@ -161,8 +212,9 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         serverLikes,
         serverLiked,
         expectedLiked,
-        { animate = false } = {},
+        { animate = false, fromInitialGet = false } = {},
     ) {
+        hasLoadedStats = true;
         confirmedLikes = serverLikes;
         if (typeof serverLiked === "boolean") {
             initialLiked = serverLiked;
@@ -170,13 +222,16 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
 
         const shouldAdoptServer =
             expectedLiked === undefined
-                ? !hasUserInteracted
+                ? !hasUserInteracted && !hasExternalSync
                 : isLiked === expectedLiked;
 
         if (shouldAdoptServer) {
             isLiked = initialLiked;
             renderLikeUI(isLiked);
-            setLikeStorage(isLiked);
+            // 首屏 GET 仅在未收到跨标签页同步且状态确有变化时更新缓存，杜绝跨标签页乒乓撤回
+            if (!fromInitialGet || !hasExternalSync) {
+                setLikeStorage(isLiked);
+            }
             currentLikes = confirmedLikes;
         } else {
             const diff = Number(isLiked) - Number(initialLiked);
@@ -190,36 +245,51 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
             clearTimeout(debounceTimer);
             debounceTimer = null;
         }
-        if (inflightTargetLiked === null && isLiked === initialLiked) return;
-        if (
-            !useKeepalive &&
-            inflightTargetLiked !== null &&
-            isLiked === inflightTargetLiked
-        ) {
+
+        if (useKeepalive) {
+            const baseline = inflight ? inflightTargetLiked : initialLiked;
+            if (isLiked === baseline) return;
+            const targetLiked = isLiked;
+            const payload = {
+                id: rawId,
+                action: targetLiked ? "like" : "unlike",
+            };
+            if (visitorId) payload.vid = visitorId;
+            safeFetch("/api/stats", {
+                method: "POST",
+                keepalive: true,
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            }).catch(() => {});
             return;
         }
 
-        if (inflightController) {
-            inflightController.abort();
-            inflightController = null;
+        // 串行 1-in-flight 状态机：禁止客户端 abort 正在执行的相反写入，避免 D1 乱序漂移
+        if (inflight) {
+            if (isLiked !== inflightTargetLiked) {
+                queuedAfterInflight = true;
+            }
+            return;
         }
+
+        if (isLiked === initialLiked) return;
 
         const targetLiked = isLiked;
         const seq = ++likeRequestSeq;
-        const controller = useKeepalive ? null : new AbortController();
-        inflightController = controller;
+        inflight = true;
         inflightTargetLiked = targetLiked;
+        queuedAfterInflight = false;
+
+        const payload = {
+            id: rawId,
+            action: targetLiked ? "like" : "unlike",
+        };
+        if (visitorId) payload.vid = visitorId;
 
         safeFetch("/api/stats", {
             method: "POST",
-            keepalive: useKeepalive,
-            signal: controller?.signal,
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                id: rawId,
-                action: targetLiked ? "like" : "unlike",
-                vid: visitorId,
-            }),
+            body: JSON.stringify(payload),
         })
             .then((r) => {
                 if (!r.ok) throw new Error("HTTP " + r.status);
@@ -227,66 +297,102 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
             })
             .then((res) => {
                 if (seq !== likeRequestSeq) return;
-                inflightController = null;
+                inflight = false;
                 inflightTargetLiked = null;
-                hasLikedSettled = true;
-                if (res && typeof res.likes === "number") {
-                    const serverLiked =
-                        typeof res.userLiked === "boolean"
-                            ? res.userLiked
-                            : targetLiked;
-                    reconcileServerLikes(res.likes, serverLiked, targetLiked, {
-                        animate: true,
-                    });
+
+                if (res && !res.warning && !res.botIgnored) {
+                    hasLikedSettled = true;
+                    if (typeof res.likes === "number") {
+                        const serverLiked =
+                            typeof res.userLiked === "boolean"
+                                ? res.userLiked
+                                : targetLiked;
+                        reconcileServerLikes(
+                            res.likes,
+                            serverLiked,
+                            targetLiked,
+                            { animate: true },
+                        );
+                    }
+                } else {
+                    throw new Error("Stats backend unavailable");
+                }
+
+                if (
+                    (queuedAfterInflight || isLiked !== initialLiked) &&
+                    !debounceTimer
+                ) {
+                    queuedAfterInflight = false;
+                    dispatchLikeSync(false);
                 }
             })
-            .catch((err) => {
-                if (seq !== likeRequestSeq || err?.name === "AbortError") {
-                    return;
-                }
-                inflightController = null;
+            .catch(() => {
+                if (seq !== likeRequestSeq) return;
+                inflight = false;
                 inflightTargetLiked = null;
                 if (isUnloading) return;
+
+                // 若失败期间用户已再次点击（存在新防抖或排队意图），不回滚覆盖用户新操作
+                if (debounceTimer !== null) {
+                    queuedAfterInflight = false;
+                    return;
+                }
+                if (queuedAfterInflight) {
+                    queuedAfterInflight = false;
+                    if (isLiked !== initialLiked) {
+                        dispatchLikeSync(false);
+                        return;
+                    }
+                }
 
                 hasLikedSettled = true;
                 isLiked = initialLiked;
                 currentLikes = confirmedLikes;
-                renderLikeUI(isLiked, "操作失败，已恢复状态");
+                renderLikeUI(isLiked);
                 setLikeStorage(isLiked);
-                renderLikesCount(currentLikes, { animate: true });
+                if (hasLoadedStats) {
+                    renderLikesCount(currentLikes, { animate: true });
+                } else {
+                    renderLikesPlaceholder();
+                }
+                showLikeFailed(titleFailed);
             });
     }
 
     // 冷启动仅静默同步外观，绝不触发点击庆祝动效
     renderLikeUI(isLiked);
 
-    // 1. 首屏拉取真实统计并核验点赞状态
-    safeFetch(
-        "/api/stats?id=" +
-            encodeURIComponent(rawId) +
-            "&vid=" +
-            encodeURIComponent(visitorId),
-    )
+    // 1. 首屏拉取真实统计并核验点赞状态（无 vid 时省略参数以命中公共 CDN 缓存）
+    const getUrl = visitorId
+        ? "/api/stats?id=" +
+          encodeURIComponent(rawId) +
+          "&vid=" +
+          encodeURIComponent(visitorId)
+        : "/api/stats?id=" + encodeURIComponent(rawId);
+
+    safeFetch(getUrl)
         .then((r) => {
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.json();
         })
         .then((data) => {
-            if (!data) throw new Error("Empty response");
+            if (!data || data.warning || data.botIgnored) {
+                throw new Error("Unavailable stats response");
+            }
             updateViews(data.views, { animate: false });
             if (typeof data.likes === "number" && !hasLikedSettled) {
                 reconcileServerLikes(data.likes, data.userLiked, undefined, {
                     animate: false,
+                    fromInitialGet: true,
                 });
             }
         })
         .catch(() => {
             if (maxRenderedViews < 0) {
-                viewsNodes.forEach((el) => unpulse(el, "0"));
+                viewsNodes.forEach((el) => unpulse(el, FALLBACK_PLACEHOLDER));
             }
-            if (!hasUserInteracted) {
-                lastRenderedLikes = 0;
-                likesNodes.forEach((el) => unpulse(el, "0"));
+            if (!hasLoadedStats && !hasLikedSettled) {
+                renderLikesPlaceholder();
             }
         });
 
@@ -297,30 +403,37 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         storageKeyView,
         disabled: isLocal || isBot || isAdminBypass,
         onReportData: (data) => {
+            if (data.warning || data.botIgnored) return;
             updateViews(data.views, { animate: true });
             if (
                 typeof data.likes === "number" &&
                 !hasUserInteracted &&
+                !hasExternalSync &&
                 !hasLikedSettled
             ) {
                 reconcileServerLikes(data.likes, data.userLiked, undefined, {
                     animate: true,
+                    fromInitialGet: true,
                 });
             }
         },
     });
 
-    // 3. 点赞乐观更新 + 450ms 防抖 + 离页保活同步（含在途非 keepalive 请求接管）
+    // 3. 点赞乐观更新 + 450ms 防抖 + 离页仅冲刷未发出的防抖状态
     if (likeBtn) {
         likeBtn.addEventListener("click", () => {
+            clearLikeFailed();
             hasUserInteracted = true;
             isLiked = !isLiked;
-            currentLikes = Math.max(0, currentLikes + (isLiked ? 1 : -1));
+
+            if (hasLoadedStats) {
+                currentLikes = Math.max(0, currentLikes + (isLiked ? 1 : -1));
+                renderLikesCount(currentLikes, { animate: true });
+            }
 
             renderLikeUI(isLiked, isLiked ? "已点赞" : "已取消点赞", {
                 celebrate: true,
             });
-            renderLikesCount(currentLikes, { animate: true });
             setLikeStorage(isLiked);
 
             clearTimeout(debounceTimer);
@@ -328,10 +441,7 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         });
 
         const flushPendingLike = () => {
-            if (
-                debounceTimer ||
-                (inflightController && inflightTargetLiked !== null)
-            ) {
+            if (debounceTimer !== null) {
                 dispatchLikeSync(true);
             }
         };
@@ -347,29 +457,45 @@ export function initSingleArticle({ visitorId, isAdminBypass }) {
         });
     }
 
-    // 4. 跨标签页状态同步
+    // 4. 跨标签页状态同步（含 localStorage.clear() key === null 场景）
     window.addEventListener("storage", (e) => {
+        if (e.key === null) {
+            hasExternalSync = true;
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+            queuedAfterInflight = false;
+            likeRequestSeq++;
+            inflight = false;
+            inflightTargetLiked = null;
+            if (isLiked) {
+                isLiked = false;
+                initialLiked = false;
+                renderLikeUI(false);
+            }
+            return;
+        }
+
         if (e.key === storageKeyLike) {
             const remoteLiked = e.newValue === "true";
-            if (debounceTimer) {
-                clearTimeout(debounceTimer);
-                debounceTimer = null;
-            }
-            if (inflightController) {
-                inflightController.abort();
-                inflightController = null;
-            }
-            inflightTargetLiked = null;
+            hasExternalSync = true;
+            hasUserInteracted = true;
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+            queuedAfterInflight = false;
             likeRequestSeq++;
+            inflight = false;
+            inflightTargetLiked = null;
 
             if (remoteLiked !== isLiked) {
                 const delta = remoteLiked ? 1 : -1;
                 isLiked = remoteLiked;
                 initialLiked = remoteLiked;
-                confirmedLikes = Math.max(0, confirmedLikes + delta);
-                currentLikes = Math.max(0, currentLikes + delta);
+                if (hasLoadedStats) {
+                    confirmedLikes = Math.max(0, confirmedLikes + delta);
+                    currentLikes = Math.max(0, currentLikes + delta);
+                    renderLikesCount(currentLikes, { animate: true });
+                }
                 renderLikeUI(isLiked);
-                renderLikesCount(currentLikes, { animate: true });
             }
         } else if (
             e.key === storageKeyView &&

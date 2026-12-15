@@ -2,26 +2,26 @@
    智能大纲 (smartTOC)：吸顶悬浮、锚点校准、左侧滑轨高亮、平滑折叠与滚动渐隐
    ============================================================ */
 
-/* 1. 桌面端大纲随屏吸顶悬浮与垂直滚动约束 */
-@media (min-width: 1024px) {
+/* 1. 桌面端大纲随屏吸顶悬浮（限定 screen 避免破坏 Tailwind print:hidden） */
+@media screen and (width >= 1024px) {
     .toc {
-        position: sticky !important;
-        top: 5rem !important; /* 80px，紧随 60px 磨砂顶栏下方留白 */
-        max-height: calc(100vh - 6.5rem) !important;
-        max-height: calc(100dvh - 6.5rem) !important;
-        display: flex !important;
-        flex-direction: column !important;
+        position: sticky;
+        top: 5rem; /* 80px，紧随磨砂顶栏下方留白 */
+        max-height: calc(100dvh - 6.5rem);
+        display: flex;
+        flex-direction: column;
     }
 
-    .toc .toc-right {
-        max-height: 100% !important;
+    /* 以 ID 选择器匹配 Blowfish main.css #TOCView (1,0,0)，无需 !important */
+    #TOCView {
+        max-height: 100%;
     }
 }
 
-/* 2. 中和 .anchor 负偏移，避免与 layout.css 的 :root { scroll-padding-top: 5rem } 双重累加 */
+/* 2. 中和 Blowfish .anchor 负偏移，避免与 layout.css 的 :root { scroll-padding-top: 5rem } 双重累加 */
 .anchor {
-    position: absolute !important;
-    top: 0 !important;
+    position: absolute;
+    top: 0;
 }
 
 /* 3. 大纲链接排版、非颜色状态提示与左侧滑动指示条 */
@@ -29,8 +29,7 @@
     position: relative;
 }
 
-#TableOfContents a,
-.toc-inside a {
+.toc a {
     display: inline-block;
     padding: 0.1875rem 0.5rem;
     margin-inline-start: -0.5rem;
@@ -42,30 +41,20 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-    #TableOfContents a:hover,
-    .toc-inside a:hover {
-        color: rgb(var(--color-primary-600));
-        background-color: rgba(var(--color-primary-500), 0.06);
-    }
-
-    html.dark #TableOfContents a:hover,
-    html.dark .toc-inside a:hover {
-        color: rgb(var(--color-primary-400));
-        background-color: rgba(var(--color-primary-400), 0.08);
+    .toc a:hover {
+        color: var(--bf-accent);
+        background-color: var(--bf-accent-tint);
     }
 }
 
-/* 避免切粗字重引起的换行抖动，采用高对比主色 + 柔底药丸 + 左侧指示条 */
-#TableOfContents a.active,
+/* 采用高对比主色 + 柔底药丸 + 左侧指示条，避免切粗字重引起换行抖动 */
 .toc a.active {
-    color: rgb(var(--color-primary-700)) !important;
+    color: var(--bf-accent-strong);
     background-color: rgba(var(--color-primary-500), 0.1);
-    text-decoration: none !important;
+    text-decoration: none;
 }
 
-html.dark #TableOfContents a.active,
 html.dark .toc a.active {
-    color: rgb(var(--color-primary-300)) !important;
     background-color: rgba(var(--color-primary-400), 0.14);
 }
 
@@ -79,16 +68,21 @@ html.dark .toc a.active {
     transform-origin: 0 0;
     opacity: 0;
     pointer-events: none;
-    transition:
-        transform var(--duration-fast) var(--ease-smooth-out),
-        opacity var(--duration-quick) var(--ease-hover);
 }
 
 html.dark .toc-active-indicator {
     background-color: rgb(var(--color-primary-400));
 }
 
-/* 4. 未聚焦子项首帧防抖 + 21-accordion 平滑 0fr/1fr 折叠（无 padding 放于外层轨道） */
+@media (prefers-reduced-motion: no-preference) {
+    .toc-active-indicator {
+        transition:
+            transform var(--duration-fast) var(--ease-smooth-out),
+            opacity var(--duration-quick) var(--ease-hover);
+    }
+}
+
+/* 4. 未聚焦子项首帧防抖 + 平滑 0fr/1fr 折叠（无 padding 放于外层轨道） */
 @media (scripting: enabled) {
     #TOCView[data-collapse-unfocused="true"]:not(.smart-toc-ready)
         #TableOfContents
@@ -160,7 +154,7 @@ html.dark .toc-active-indicator {
     }
 }
 
-/* 5. 长目录边缘可滚动渐隐提示（scrollability-affordance-hints 渐进增强） */
+/* 5. 长目录边缘可滚动渐隐提示（渐进增强 + contain: paint 隔离重绘） */
 @property --toc-fade-start {
     syntax: "<length>";
     inherits: false;
@@ -193,6 +187,7 @@ html.dark .toc-active-indicator {
 
         #TOCView {
             --toc-fade-size: 1.75rem;
+            contain: paint;
             scroll-padding-block: var(--toc-fade-size);
             mask:
                 linear-gradient(black, black) no-clip subtract,
@@ -211,16 +206,9 @@ html.dark .toc-active-indicator {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .toc-active-indicator {
-        transition: none !important;
-    }
-}
-
 @media (forced-colors: active) {
-    #TableOfContents a.active,
     .toc a.active {
-        text-decoration: underline !important;
+        text-decoration: underline;
     }
 
     .toc-active-indicator {

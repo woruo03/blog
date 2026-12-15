@@ -5,11 +5,17 @@ import { getVisitorId, resolveAdminBypass } from "./utils.js";
 import { initSingleArticle } from "./single-article.js";
 import { initMultiStats } from "./multi-stats.js";
 
-const isAdminBypass = resolveAdminBypass();
-const visitorId = getVisitorId();
-
 function start() {
-    const singleId = initSingleArticle({ visitorId, isAdminBypass });
+    const isAdminBypass = resolveAdminBypass();
+    const hasSingleStats = Boolean(
+        document
+            .getElementById("single_header")
+            ?.querySelector("#button_likes, span[id^='views_']"),
+    );
+
+    const singleId = hasSingleStats
+        ? initSingleArticle({ visitorId: getVisitorId(), isAdminBypass })
+        : null;
     initMultiStats(singleId);
 }
 

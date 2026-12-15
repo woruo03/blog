@@ -1,5 +1,5 @@
 // assets/js/mermaid-lazy.js
-// Mermaid 按需懒加载：距视口 400px 内或打印前才拉取 Mermaid 打包资源并触发主题同步渲染
+// Mermaid 按需懒加载：距视口 400px 内或打印前拉取打包资源，支持 <br> 源码保留与加载失败重试
 (function () {
     "use strict";
 
@@ -13,16 +13,35 @@
     let loaded = false;
     let observer = null;
 
+    function serializeMermaidSource(el) {
+        let out = "";
+        el.childNodes.forEach((node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+                out += node.nodeValue || "";
+            } else if (node.nodeType === Node.ELEMENT_NODE) {
+                if (node.tagName === "BR") {
+                    out += "<br/>";
+                } else {
+                    out += serializeMermaidSource(node);
+                }
+            }
+        });
+        return out;
+    }
+
     function loadMermaid() {
         if (loaded) return;
         loaded = true;
         observer?.disconnect();
         observer = null;
+        window.removeEventListener("beforeprint", loadMermaid);
+
         document.querySelectorAll("pre.mermaid").forEach((el) => {
             if (!el.hasAttribute("data-graph")) {
-                el.setAttribute("data-graph", el.textContent);
+                el.setAttribute("data-graph", serializeMermaidSource(el));
             }
         });
+
         const s = document.createElement("script");
         s.src = mermaidSrc;
         if (mermaidIntegrity) s.integrity = mermaidIntegrity;
@@ -36,11 +55,16 @@
                 } catch (_) {}
             }
         };
-        s.onerror = () => s.remove();
+        s.onerror = () => {
+            s.remove();
+            loaded = false;
+            observeMermaid();
+        };
         document.head.appendChild(s);
     }
 
     function observeMermaid() {
+        if (loaded) return;
         const targets = document.querySelectorAll("pre.mermaid");
         if (!targets.length) return;
         if (!("IntersectionObserver" in window)) {

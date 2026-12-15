@@ -1,10 +1,11 @@
-{{/* 共享文章卡片渲染基座，由 card.html 与 card-related.html 传入样式类名委托调用 */}}
+{{/* 共享文章卡片渲染基座，由 card.html 与 card-related.html 传入样式类名与标题层级委托调用 */}}
 {{- $page := .page -}}
 {{- $articleClass := .articleClass | default "article-link--card" -}}
 {{- $thumbClass := .thumbClass | default "thumbnail_card" -}}
+{{- $headingTag := cond (eq (.headingTag | default "h2") "h3") "h3" "h2" -}}
 {{- $thumbnailAspectRatio := replaceRE "[^0-9.]" "" (site.Params.thumbnailAspectRatio | default "1.5") -}}
 {{- if eq $thumbnailAspectRatio "" }}{{ $thumbnailAspectRatio = "1.5" }}{{ end -}}
-{{- $featureImageHover := cond (isset $page.Params "featureimagehover") $page.Params.featureImageHover (site.Params.list.featureImageHover | default false) -}}
+{{- $featureImageHover := partial "functions/page-bool.html" (dict "page" $page "key" "featureImageHover" "section" "list") -}}
 {{- $featureImagePosition := $page.Params.imagePositionFeature | default $page.Params.imagePosition | default site.Params.imagePositionFeature | default site.Params.imagePosition -}}
 {{- $featuredURL := partial "functions/card-feature-image.html" $page -}}
 
@@ -19,6 +20,7 @@
         alt="{{ $page.Title }}"
         loading="lazy"
         decoding="async"
+        fetchpriority="low"
         class="nozoom not-prose absolute inset-0 h-full w-full object-cover{{ if $featureImageHover }} bf-card-thumb-img--hover{{ end }}"
         {{ with $featureImagePosition }}style="object-position: {{ . | safeCSS }};"{{ end }} />
     </div>
@@ -32,7 +34,7 @@
           href="{{ $page.RelPermalink }}"
         {{ end }}
         class="bf-card-title-link not-prose before:absolute before:inset-0 decoration-primary-500 dark:text-neutral text-xl font-bold text-neutral-800 hover:underline hover:underline-offset-2">
-        <h2>
+        {{ printf "<%s>" $headingTag | safeHTML }}
           {{ $page.Title | emojify }}
           {{ if $page.Params.externalUrl }}
             <span class="cursor-default align-top text-xs text-neutral-400 dark:text-neutral-500">
@@ -40,7 +42,7 @@
               <span class="ltr:hidden">&#8598;</span>
             </span>
           {{ end }}
-        </h2>
+        {{ printf "</%s>" $headingTag | safeHTML }}
       </a>
       {{ if and $page.Draft site.Params.article.showDraftLabel }}
         {{ partial "meta/draft-badge.html" (dict "size" "sm") }}
@@ -49,7 +51,7 @@
     <div class="text-sm text-neutral-500 dark:text-neutral-400">
       {{ partial "article-meta/basic.html" $page }}
     </div>
-    {{ if $page.Params.showSummary | default (site.Params.list.showSummary | default false) }}
+    {{ if partial "functions/page-bool.html" (dict "page" $page "key" "showSummary" "section" "list") }}
       <div class="article-link__summary prose dark:prose-invert mt-1 line-clamp-5">
         {{ $page.Summary | plainify }}
       </div>

@@ -25,9 +25,9 @@
     {{- end }}
     aria-haspopup="dialog"
     aria-expanded="false"
-    aria-controls="{{ $prefix }}a11y-panel"
+    aria-controls="a11y-panel"
     {{- if $isDesktopPopover }}
-    popovertarget="{{ $prefix }}a11y-panel"
+    popovertarget="a11y-panel"
     {{- end }}
     type="button"
     class="{{ if $isDesktopPopover }}bf-header-icon-btn t-tt-trigger{{ else }}bf-mobile-menu-icon flex items-center justify-center{{ end }} bf-icon-color-hover">
@@ -37,29 +37,22 @@
 
   {{- if or (eq $part "all") (eq $part "dialog") }}
   <dialog
-    id="{{ $prefix }}a11y-panel"
-    {{- if $isDesktopPopover }}
+    id="a11y-panel"
     popover="auto"
-    {{- else }}
     closedby="any"
-    {{- end }}
-    class="bf-a11y-dialog{{ if $isDesktopPopover }} bf-settings-popover-desktop{{ end }} rounded-2xl border p-0 text-neutral-900 shadow-2xl shadow-neutral-900/20 dark:text-neutral-100"
-    aria-labelledby="{{ $prefix }}a11y-panel-title">
+    class="bf-a11y-dialog rounded-2xl border p-0 text-neutral-900 dark:text-neutral-100"
+    aria-labelledby="a11y-panel-title">
     <div class="p-5">
       <div class="flex items-center justify-between mb-5">
         <h2
-          id="{{ $prefix }}a11y-panel-title"
+          id="a11y-panel-title"
           class="text-2xl font-bold tracking-tight text-neutral-700 dark:text-neutral-200">
           {{ i18n "a11y.title" }}
         </h2>
         <button
-          id="{{ $prefix }}a11y-close"
+          id="a11y-close"
           type="button"
           autofocus
-          {{- if $isDesktopPopover }}
-          popovertarget="{{ $prefix }}a11y-panel"
-          popovertargetaction="hide"
-          {{- end }}
           class="bf-a11y-close h-10 w-10 rounded-xl flex items-center justify-center cursor-pointer select-none bf-icon-color-hover border bf-border-color bf-border-color-hover bg-neutral-50 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200"
           aria-label="{{ i18n "a11y.close_panel" }}"
           title="{{ i18n "a11y.close_panel" }}">
@@ -71,14 +64,14 @@
         <div class="bf-settings-section">
           <h3 class="bf-settings-section-title">{{ i18n "a11y.section_visual" }}</h3>
           {{ partial "header/components/a11y-scheme-select.html" (dict
-            "id" (printf "%scolor-scheme" $prefix)
+            "id" "color-scheme"
             "label" (i18n "a11y.color_scheme")
             "schemes" $schemes
           ) }}
           {{- if $hasArticleHero -}}
-            {{ partial "header/components/a11y-toggle.html" (dict "id" (printf "%shero-bg" $prefix) "label" (i18n "a11y.hero_bg") "checked" true) }}
+            {{ partial "header/components/a11y-toggle.html" (dict "id" "hero-bg" "label" (i18n "a11y.hero_bg") "checked" true) }}
             {{ partial "header/components/a11y-range.html" (dict
-              "id" (printf "%shero-bg-opacity" $prefix)
+              "id" "hero-bg-opacity"
               "label" (i18n "a11y.hero_bg_opacity")
               "min" 15 "max" 90 "step" 5 "value" 50
               "displayValue" "50%"
@@ -94,8 +87,8 @@
                   (dict "val" "basic" "label" (i18n "a11y.hero_banner_basic") "checked" false)
                   (dict "val" "big" "label" (i18n "a11y.hero_banner_big") "checked" false)
                 -}}
-                  <label class="bf-settings-segment-option" for="{{ $prefix }}hero-banner-{{ .val }}">
-                    <input type="radio" id="{{ $prefix }}hero-banner-{{ .val }}" name="{{ $prefix }}hero-banner" value="{{ .val }}"{{ if .checked }} checked{{ end }}>
+                  <label class="bf-settings-segment-option" for="hero-banner-{{ .val }}">
+                    <input type="radio" id="hero-banner-{{ .val }}" name="hero-banner" value="{{ .val }}"{{ if .checked }} checked{{ end }}>
                     <span class="bf-settings-segment-label">{{ .label }}</span>
                   </label>
                 {{- end -}}
@@ -103,16 +96,16 @@
             </fieldset>
           {{- end -}}
           {{- if $shouldDisableBlur -}}
-            {{ partial "header/components/a11y-toggle.html" (dict "id" (printf "%sdisable-blur" $prefix) "label" (i18n "a11y.disable_blur")) }}
+            {{ partial "header/components/a11y-toggle.html" (dict "id" "disable-blur" "label" (i18n "a11y.disable_blur")) }}
           {{- end -}}
         </div>
 
         <div class="bf-settings-section">
           <h3 class="bf-settings-section-title">{{ i18n "a11y.section_reading" }}</h3>
-          {{ partial "header/components/a11y-toggle.html" (dict "id" (printf "%szen-mode" $prefix) "label" (i18n "a11y.zen_mode")) }}
-          {{ partial "header/components/a11y-toggle.html" (dict "id" (printf "%sunderline-links" $prefix) "label" (i18n "a11y.show_link_underline")) }}
+          {{ partial "header/components/a11y-toggle.html" (dict "id" "zen-mode" "label" (i18n "a11y.zen_mode")) }}
+          {{ partial "header/components/a11y-toggle.html" (dict "id" "underline-links" "label" (i18n "a11y.show_link_underline")) }}
           {{ partial "header/components/a11y-range.html" (dict
-            "id" (printf "%sfont-size" $prefix)
+            "id" "font-size"
             "label" (i18n "a11y.font_size")
             "min" 12 "max" 24 "step" 2 "value" 16
             "displayValue" (printf "%s (16px)" (i18n "a11y.font_size_default"))
@@ -121,11 +114,11 @@
         </div>
 
         <div class="bf-settings-footer">
-          <button id="{{ $prefix }}a11y-reset" type="button" class="bf-settings-reset">
+          <button id="a11y-reset" type="button" class="bf-settings-reset">
             {{ i18n "a11y.reset" }}
           </button>
           <span
-            id="{{ $prefix }}a11y-status"
+            id="a11y-status"
             class="sr-only"
             role="status"
             aria-live="polite"

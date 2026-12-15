@@ -13,7 +13,7 @@
     <span class="inline-flex shrink-0 items-center gap-2">
       {{ if site.Params.taxonomy.showTermCount | default true }}
         <span class="bf-term-card__count rounded-full text-xs font-medium">
-          {{ .Count }} 篇
+          {{ .Count }} {{ i18n "article.count_unit" | default "篇" }}
         </span>
       {{ end }}
       <span class="t-learn-chevron bf-term-card__chevron" aria-hidden="true">

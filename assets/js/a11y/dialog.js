@@ -1,81 +1,47 @@
 // assets/js/a11y/dialog.js
-// 桌面端锚定 Popover 定位降级、顶层离场过渡降级（Firefox/Safari）、移动端 <dialog> 模态交互与 Safari 轻关闭降级
+// 单一响应式设置弹窗 (#a11y-panel)：桌面端锚定 Popover 定位降级、移动端 <dialog> 模态切换与顶层离场过渡兼容
+
+import {
+    bindLightDismissFallback,
+    closeMobileMenuIfOpen,
+    closePanelImmediate,
+    closeTopLayer,
+    supportsPopover,
+    supportsTopLayerExit,
+} from "../shared/top-layer.js";
 
 const DESKTOP_MQ = "(min-width: 853px)";
-const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+
 export const supportsAnchorPosition = Boolean(
     window.CSS &&
         typeof window.CSS.supports === "function" &&
         window.CSS.supports("position-area: block-end"),
 );
 
-const trackedPanels = [];
-let supportsDisplayTransition;
+let activePanel = null;
+let activeDesktopToggle = null;
 
-// 惰性探测浏览器是否真正支持 display 离散过渡（避免 Firefox 129+ bug 1882408 假阳性）
-function canTransitionDisplay() {
-    if (supportsDisplayTransition !== undefined) {
-        return supportsDisplayTransition;
-    }
-    if (
-        !window.CSS?.supports?.("transition-behavior", "allow-discrete") ||
-        !document.body
-    ) {
-        return false;
-    }
-    const probe = document.createElement("div");
-    probe.style.cssText =
-        "transition: display 1s allow-discrete !important; display: block;";
-    document.body.appendChild(probe);
-    window.getComputedStyle(probe).display;
-    probe.style.display = "none";
-    supportsDisplayTransition = window.getComputedStyle(probe).display === "block";
-    probe.remove();
-    return supportsDisplayTransition;
+function isDesktopViewport() {
+    return window.matchMedia
+        ? window.matchMedia(DESKTOP_MQ).matches
+        : window.innerWidth >= 853;
 }
 
-function supportsTopLayerExit() {
+function isRtlDoc() {
     return (
-        Boolean(window.CSS?.supports?.("overlay", "auto")) &&
-        canTransitionDisplay()
+        (document.documentElement.getAttribute("dir") || "").toLowerCase() ===
+        "rtl"
     );
 }
 
-function closePanelImmediate(panel, isPopover) {
-    panel.removeAttribute("data-closing");
-    if (isPopover && supportsPopover) {
-        if (panel.matches(":popover-open")) panel.hidePopover();
-    } else if (panel.open) {
-        panel.close();
-    }
-}
-
-async function closeTopLayer(panel, isPopover) {
-    if (supportsTopLayerExit()) {
-        closePanelImmediate(panel, isPopover);
-        return;
-    }
-
-    if (panel.hasAttribute("data-closing")) return;
-    panel.setAttribute("data-closing", "");
-
-    const animations =
-        typeof panel.getAnimations === "function"
-            ? panel
-                  .getAnimations({ subtree: true })
-                  .filter((anim) => anim.effect?.target === panel)
-            : [];
-
-    if (animations.length > 0) {
-        await Promise.race([
-            Promise.allSettled(animations.map((anim) => anim.finished)),
-            new Promise((resolve) => window.setTimeout(resolve, 400)),
-        ]);
-    }
-
-    // 若用户在离场途中重新打开了面板，则取消关闭
-    if (!panel.hasAttribute("data-closing")) return;
-    closePanelImmediate(panel, isPopover);
+function clearInlinePosition(panel) {
+    panel.style.position = "";
+    panel.style.margin = "";
+    panel.style.inset = "";
+    panel.style.top = "";
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.style.maxBlockSize = "";
 }
 
 function getPopoverMinTop(toggle, rect) {
@@ -87,109 +53,52 @@ function getPopoverMinTop(toggle, rect) {
 }
 
 function positionPopoverFallback(panel, toggle, { preOpen = false } = {}) {
-    if (supportsAnchorPosition || !toggle) return;
+    if (supportsAnchorPosition || !toggle || !isDesktopViewport()) return;
 
     const rect = toggle.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) {
-        closePanelImmediate(panel, true);
+        closePanelImmediate(panel, { isPopover: panel.hasAttribute("popover") });
         return;
     }
 
     const vw = document.documentElement.clientWidth || window.innerWidth;
-    const gap = 8;
     const pad = 12;
-    const minTop = getPopoverMinTop(toggle, rect);
-
-    if (preOpen) {
-        const right = Math.max(pad, Math.round(vw - rect.right));
-        panel.style.position = "fixed";
-        panel.style.margin = "0";
-        panel.style.inset = "auto";
-        panel.style.top = `${Math.round(minTop)}px`;
-        panel.style.right = `${right}px`;
-        return;
-    }
-
-    const panelW = panel.offsetWidth || 352;
-    const panelH = panel.offsetHeight || 400;
-
-    const maxLeft = Math.max(pad, vw - panelW - pad);
-    const left = Math.min(maxLeft, Math.max(pad, rect.right - panelW));
-
-    let top = minTop;
-    if (
-        top + panelH > window.innerHeight - pad &&
-        rect.top - gap - panelH >= pad
-    ) {
-        top = rect.top - gap - panelH;
-    } else {
-        const maxTop = Math.max(pad, window.innerHeight - panelH - pad);
-        top = Math.min(maxTop, Math.max(pad, top));
-    }
+    const minTop = Math.round(getPopoverMinTop(toggle, rect));
+    const maxBlock = Math.max(200, Math.floor(window.innerHeight - minTop - pad));
+    const rtl = isRtlDoc();
 
     panel.style.position = "fixed";
     panel.style.margin = "0";
     panel.style.inset = "auto";
-    panel.style.top = `${Math.round(top)}px`;
+    panel.style.top = `${minTop}px`;
+    panel.style.maxBlockSize = `${maxBlock}px`;
+
+    if (preOpen) {
+        if (rtl) {
+            panel.style.left = `${Math.max(pad, Math.round(rect.left))}px`;
+        } else {
+            panel.style.right = `${Math.max(pad, Math.round(vw - rect.right))}px`;
+        }
+        return;
+    }
+
+    const panelW = panel.offsetWidth || 352;
+    const maxLeft = Math.max(pad, vw - panelW - pad);
+    const idealLeft = rtl ? rect.left : rect.right - panelW;
+    const left = Math.min(maxLeft, Math.max(pad, idealLeft));
     panel.style.left = `${Math.round(left)}px`;
 }
 
 export function repositionOpenPopovers() {
-    if (supportsAnchorPosition) return;
-    trackedPanels.forEach(({ panel, toggle, isPopover }) => {
-        if (!isPopover) return;
-        const isOpen = supportsPopover
-            ? panel.matches(":popover-open")
-            : panel.open;
-        if (isOpen) positionPopoverFallback(panel, toggle);
-    });
-}
-
-export function setupViewportSync() {
-    const desktopMq = window.matchMedia?.(DESKTOP_MQ);
-    desktopMq?.addEventListener?.("change", (e) => {
-        trackedPanels.forEach(({ panel, isPopover }) => {
-            if ((isPopover && !e.matches) || (!isPopover && e.matches)) {
-                closePanelImmediate(panel, isPopover);
-            }
-        });
-    });
-
-    // 移动端菜单键盘开合焦点管理：打开时聚焦关闭按钮，关闭时若焦点仍在菜单内则归还至触发按钮
-    const mobileToggle = document.getElementById("mobile-menu-toggle");
-    if (mobileToggle && !mobileToggle.dataset.bfFocusBound) {
-        mobileToggle.dataset.bfFocusBound = "true";
-        mobileToggle.addEventListener("change", () => {
-            const trigger = document.querySelector(
-                'label[role="button"][for="mobile-menu-toggle"]',
-            );
-            const menuDialog = document.getElementById("mobile-menu-dialog");
-            if (mobileToggle.checked) {
-                if (document.activeElement === trigger) {
-                    menuDialog
-                        ?.querySelector(".bf-mobile-menu-close")
-                        ?.focus?.({ preventScroll: true });
-                }
-            } else if (menuDialog?.contains(document.activeElement)) {
-                trigger?.focus?.({ preventScroll: true });
-            }
-        });
+    if (supportsAnchorPosition || !activePanel || !activeDesktopToggle) return;
+    if (!isDesktopViewport()) return;
+    const isOpen =
+        supportsPopover && activePanel.hasAttribute("popover")
+            ? activePanel.matches(":popover-open")
+            : Boolean(activePanel.open);
+    if (isOpen) {
+        positionPopoverFallback(activePanel, activeDesktopToggle);
     }
-
-    if (supportsAnchorPosition) return;
-    let resizeFrame = false;
-    window.addEventListener(
-        "resize",
-        () => {
-            if (resizeFrame) return;
-            resizeFrame = true;
-            window.requestAnimationFrame(() => {
-                resizeFrame = false;
-                repositionOpenPopovers();
-            });
-        },
-        { passive: true },
-    );
 }
 
 const isOpenSelect = (el) => {
@@ -201,223 +110,282 @@ const isOpenSelect = (el) => {
     }
 };
 
-export function bindPanelLifecycle({ panel, toggle, closeBtn, resetBtn, onReset }) {
-    const syncExpanded = (open) => {
-        toggle?.setAttribute("aria-expanded", String(Boolean(open)));
+export function bindSettingsDialog({
+    panel,
+    desktopToggle,
+    mobileToggle,
+    closeBtn,
+    resetBtn,
+    onReset,
+}) {
+    activePanel = panel;
+    activeDesktopToggle = desktopToggle;
+
+    const isPopoverMode = () =>
+        supportsPopover && panel.hasAttribute("popover");
+    const isPopoverOpen = () =>
+        isPopoverMode() && panel.matches(":popover-open");
+    const isModalOpen = () => Boolean(panel.open) && !isPopoverOpen();
+
+    const syncExpanded = (open, mode) => {
+        if (!open) {
+            desktopToggle?.setAttribute("aria-expanded", "false");
+            mobileToggle?.setAttribute("aria-expanded", "false");
+            return;
+        }
+        const desktop = mode ? mode === "desktop" : isDesktopViewport();
+        desktopToggle?.setAttribute("aria-expanded", String(desktop));
+        mobileToggle?.setAttribute("aria-expanded", String(!desktop));
     };
+
+    const syncModeAttribute = (desktop) => {
+        if (desktop) {
+            if (!panel.hasAttribute("popover")) {
+                panel.setAttribute("popover", "auto");
+            }
+        } else {
+            clearInlinePosition(panel);
+            if (panel.hasAttribute("popover")) {
+                panel.removeAttribute("popover");
+            }
+        }
+    };
+
+    syncModeAttribute(isDesktopViewport());
+    syncExpanded(false);
 
     resetBtn?.addEventListener("click", onReset);
 
-    const isPopover = panel.hasAttribute("popover");
-    trackedPanels.push({ panel, toggle, isPopover });
+    let returnFocusOnClose = false;
 
-    if (isPopover) {
-        if (supportsPopover) {
-            let returnFocusOnClose = false;
-            syncExpanded(panel.matches(":popover-open"));
+    // 外部点击时立即取消“关闭后焦点归还至触发按钮”，防止 Firefox/Safari 离场动画期间误抢外部链接焦点
+    document.addEventListener(
+        "pointerdown",
+        (e) => {
+            if (
+                returnFocusOnClose &&
+                isPopoverOpen() &&
+                !panel.contains(e.target)
+            ) {
+                returnFocusOnClose = false;
+            }
+        },
+        true,
+    );
 
-            toggle?.addEventListener("click", (e) => {
-                if (
-                    !supportsTopLayerExit() &&
-                    panel.matches(":popover-open") &&
-                    panel.hasAttribute("data-closing")
-                ) {
-                    e.preventDefault();
+    // 桌面端按钮：支持 Popover 时交由 popovertarget 驱动，仅拦截离场中重开与非顶层退出的优雅关闭
+    if (supportsPopover) {
+        desktopToggle?.addEventListener("click", (e) => {
+            if (!isDesktopViewport()) return;
+            syncModeAttribute(true);
+            if (!supportsTopLayerExit() && isPopoverOpen()) {
+                e.preventDefault();
+                if (panel.hasAttribute("data-closing")) {
                     panel.removeAttribute("data-closing");
-                    syncExpanded(true);
+                    syncExpanded(true, "desktop");
+                } else {
+                    returnFocusOnClose = false;
+                    closeTopLayer(panel, { isPopover: true });
                 }
-            });
+            }
+        });
 
-            closeBtn?.addEventListener("click", (e) => {
+        panel.addEventListener("keydown", (e) => {
+            if (!isPopoverOpen()) return;
+            if (e.key === "Escape" && !isOpenSelect(e.target)) {
                 returnFocusOnClose = true;
-                if (!supportsTopLayerExit()) {
-                    e.preventDefault();
-                    closeTopLayer(panel, true);
-                }
-            });
+                // 若 Escape 仅关闭了内部原生 <select> 而未关闭 Popover，下帧重置标记
+                window.requestAnimationFrame(() => {
+                    if (isPopoverOpen() && !panel.hasAttribute("data-closing")) {
+                        returnFocusOnClose = false;
+                    }
+                });
+            }
+        });
 
-            panel.addEventListener("keydown", (e) => {
-                if (e.key === "Escape" && !isOpenSelect(e.target)) {
-                    returnFocusOnClose = true;
-                    // 若 Escape 仅关闭了内部原生 <select> 而未关闭 Popover（如 Firefox/Safari 无 :open），下帧重置标记
-                    window.requestAnimationFrame(() => {
-                        if (
-                            panel.matches(":popover-open") &&
-                            !panel.hasAttribute("data-closing")
-                        ) {
-                            returnFocusOnClose = false;
-                        }
+        // beforetoggle 同步触发，保证 aria-expanded 与首帧定位零延迟更新
+        panel.addEventListener("beforetoggle", (e) => {
+            if (!isPopoverMode()) return;
+            const opening = e.newState === "open";
+            if (opening) {
+                panel.removeAttribute("data-closing");
+                if (!supportsAnchorPosition) {
+                    positionPopoverFallback(panel, desktopToggle, {
+                        preOpen: true,
                     });
                 }
-            });
+            }
+            if (!e.defaultPrevented) {
+                syncExpanded(opening, "desktop");
+            }
+        });
 
-            // beforetoggle 同步触发，保证 aria-expanded 与首帧定位零延迟更新
-            panel.addEventListener("beforetoggle", (e) => {
-                const opening = e.newState === "open";
-                if (opening) {
-                    panel.removeAttribute("data-closing");
-                    if (!supportsAnchorPosition) {
-                        positionPopoverFallback(panel, toggle, { preOpen: true });
-                    }
-                }
-                if (!e.defaultPrevented) {
-                    syncExpanded(opening);
-                }
-            });
-
-            panel.addEventListener("toggle", (e) => {
-                const open = e.newState === "open" || panel.matches(":popover-open");
-                syncExpanded(open);
-                if (open) {
-                    panel.removeAttribute("data-closing");
-                    returnFocusOnClose = false;
-                    positionPopoverFallback(panel, toggle);
-                } else {
-                    panel.removeAttribute("data-closing");
-                    if (returnFocusOnClose) {
-                        returnFocusOnClose = false;
-                        toggle?.focus();
-                    }
-                }
-            });
-        } else {
-            syncExpanded(panel.open);
-            toggle?.addEventListener("click", () => {
-                if (panel.open) {
-                    if (panel.hasAttribute("data-closing")) {
-                        panel.removeAttribute("data-closing");
-                        syncExpanded(true);
-                    } else {
-                        closeTopLayer(panel, false);
-                    }
-                } else {
-                    panel.removeAttribute("data-closing");
-                    panel.show();
-                    syncExpanded(true);
-                    positionPopoverFallback(panel, toggle);
-                }
-            });
-            closeBtn?.addEventListener("click", () => {
-                closeTopLayer(panel, false);
-                toggle?.focus();
-            });
-            panel.addEventListener("close", () => {
+        panel.addEventListener("toggle", (e) => {
+            if (!isPopoverMode()) return;
+            const open = e.newState === "open" || isPopoverOpen();
+            syncExpanded(open, "desktop");
+            if (open) {
                 panel.removeAttribute("data-closing");
-                syncExpanded(false);
-            });
-            document.addEventListener("keydown", (e) => {
-                if (e.key === "Escape" && panel.open) {
-                    closeTopLayer(panel, false);
-                    toggle?.focus();
-                }
-            });
-            document.addEventListener("click", (e) => {
+                returnFocusOnClose = false;
+                positionPopoverFallback(panel, desktopToggle);
+            } else {
+                panel.removeAttribute("data-closing");
+                const shouldReturn = returnFocusOnClose;
+                returnFocusOnClose = false;
                 if (
-                    !panel.open ||
-                    panel.contains(e.target) ||
-                    toggle?.contains(e.target)
+                    shouldReturn &&
+                    (document.activeElement === document.body ||
+                        !document.activeElement ||
+                        panel.contains(document.activeElement))
                 ) {
-                    return;
+                    desktopToggle?.focus({ preventScroll: true });
                 }
-                closeTopLayer(panel, false);
-            });
-        }
-        return;
+            }
+        });
+    } else {
+        // 不支持原生 Popover API 的旧浏览器桌面降级：非模态 dialog.show()
+        desktopToggle?.addEventListener("click", () => {
+            if (!isDesktopViewport()) return;
+            if (panel.open) {
+                if (panel.hasAttribute("data-closing")) {
+                    panel.removeAttribute("data-closing");
+                    syncExpanded(true, "desktop");
+                } else {
+                    closeTopLayer(panel, { isPopover: false });
+                }
+            } else {
+                panel.removeAttribute("data-closing");
+                panel.show();
+                syncExpanded(true, "desktop");
+                positionPopoverFallback(panel, desktopToggle);
+            }
+        });
+        document.addEventListener("keydown", (e) => {
+            if (
+                e.defaultPrevented ||
+                e.key !== "Escape" ||
+                !isDesktopViewport() ||
+                !panel.open ||
+                isOpenSelect(e.target)
+            ) {
+                return;
+            }
+            returnFocusOnClose = true;
+            closeTopLayer(panel, { isPopover: false });
+        });
+        document.addEventListener("click", (e) => {
+            if (
+                !isDesktopViewport() ||
+                !panel.open ||
+                panel.contains(e.target) ||
+                desktopToggle?.contains(e.target)
+            ) {
+                return;
+            }
+            returnFocusOnClose = false;
+            closeTopLayer(panel, { isPopover: false });
+        });
     }
 
-    syncExpanded(panel.open);
-
-    toggle?.addEventListener("click", () => {
-        if (panel.open) {
+    // 移动端触发按钮：关闭移动菜单并切换为原生模态 <dialog>
+    mobileToggle?.addEventListener("click", () => {
+        if (isModalOpen()) {
             if (panel.hasAttribute("data-closing")) {
                 panel.removeAttribute("data-closing");
-                syncExpanded(true);
+                syncExpanded(true, "mobile");
             } else {
-                closeTopLayer(panel, false);
+                closeTopLayer(panel, { isPopover: false });
             }
             return;
         }
-        const menuToggle = document.getElementById("mobile-menu-toggle");
-        if (menuToggle?.checked) {
-            menuToggle.checked = false;
-            document
-                .querySelectorAll(
-                    'label[role="button"][for="mobile-menu-toggle"]',
-                )
-                .forEach((label) => {
-                    label.setAttribute("aria-expanded", "false");
-                });
-        }
+        closeMobileMenuIfOpen({ restoreFocus: false });
+        syncModeAttribute(false);
         panel.removeAttribute("data-closing");
         panel.showModal();
-        syncExpanded(true);
+        syncExpanded(true, "mobile");
     });
 
-    closeBtn?.addEventListener("click", () => closeTopLayer(panel, false));
-
-    panel.addEventListener("cancel", (e) => {
-        if (!supportsTopLayerExit() && e.cancelable) {
-            e.preventDefault();
-            closeTopLayer(panel, false);
+    // 单一关闭按钮 #a11y-close：统一处理桌面 Popover 与移动模态两种关闭路径
+    closeBtn?.addEventListener("click", () => {
+        if (isPopoverOpen()) {
+            returnFocusOnClose = true;
+            closeTopLayer(panel, { isPopover: true });
+        } else if (panel.open) {
+            returnFocusOnClose = isDesktopViewport();
+            closeTopLayer(panel, { isPopover: false });
         }
     });
 
-    let pressedOutside = false;
+    panel.addEventListener("cancel", (e) => {
+        if (!isModalOpen()) return;
+        if (!supportsTopLayerExit() && e.cancelable) {
+            e.preventDefault();
+            closeTopLayer(panel, { isPopover: false });
+        }
+    });
 
     panel.addEventListener("close", () => {
-        pressedOutside = false;
         panel.removeAttribute("data-closing");
         syncExpanded(false);
+
+        if (isDesktopViewport()) {
+            const shouldReturn = returnFocusOnClose;
+            returnFocusOnClose = false;
+            if (
+                shouldReturn &&
+                (document.activeElement === document.body ||
+                    !document.activeElement ||
+                    panel.contains(document.activeElement))
+            ) {
+                desktopToggle?.focus({ preventScroll: true });
+            }
+            return;
+        }
+
         const menuOpen = Boolean(
             document.getElementById("mobile-menu-toggle")?.checked,
         );
         const isToggleHidden =
-            !toggle ||
-            !toggle.offsetParent ||
-            window.getComputedStyle(toggle).visibility === "hidden";
-        if (
-            !window.matchMedia?.(DESKTOP_MQ)?.matches &&
-            (!menuOpen || isToggleHidden)
-        ) {
+            !mobileToggle ||
+            !mobileToggle.offsetParent ||
+            window.getComputedStyle(mobileToggle).visibility === "hidden";
+        if (!menuOpen || isToggleHidden) {
             document
-                .querySelector('label[role="button"][for="mobile-menu-toggle"]')
-                ?.focus();
+                .querySelector(
+                    'label[role="button"][for="mobile-menu-toggle"]:not(.bf-mobile-menu-close)',
+                )
+                ?.focus({ preventScroll: true });
         }
     });
 
-    // 为不支持 <dialog closedby="any"> 的浏览器（如 Safari）提供外部点击轻关闭降级
-    if (!("closedBy" in HTMLDialogElement.prototype)) {
-        const isOutside = (e) => {
-            const r = panel.getBoundingClientRect();
-            return (
-                e.clientX < r.left ||
-                e.clientX > r.right ||
-                e.clientY < r.top ||
-                e.clientY > r.bottom
-            );
-        };
-        panel.addEventListener("pointerdown", (e) => {
-            pressedOutside =
-                e.isPrimary &&
-                (e.pointerType !== "mouse" || e.button === 0) &&
-                e.target === panel &&
-                isOutside(e);
-        });
-        panel.addEventListener("pointerup", (e) => {
-            const wasPressedOutside = pressedOutside;
-            pressedOutside = false;
-            if (
-                wasPressedOutside &&
-                e.isPrimary &&
-                (e.pointerType !== "mouse" || e.button === 0) &&
-                e.target === panel &&
-                isOutside(e)
-            ) {
-                closeTopLayer(panel, false);
-            }
-        });
-        panel.addEventListener("pointercancel", () => {
-            pressedOutside = false;
-        });
+    // Safari 移动端模态轻关闭降级
+    bindLightDismissFallback(
+        panel,
+        () => closeTopLayer(panel, { isPopover: false }),
+        { shouldHandle: isModalOpen },
+    );
+
+    // 断点切换时立刻关闭打开中的面板并同步 popover 属性
+    const desktopMq = window.matchMedia?.(DESKTOP_MQ);
+    desktopMq?.addEventListener?.("change", (e) => {
+        closePanelImmediate(panel, { isPopover: isPopoverOpen() });
+        syncExpanded(false);
+        syncModeAttribute(e.matches);
+    });
+
+    if (!supportsAnchorPosition) {
+        let resizeFrame = false;
+        window.addEventListener(
+            "resize",
+            () => {
+                if (resizeFrame) return;
+                resizeFrame = true;
+                window.requestAnimationFrame(() => {
+                    resizeFrame = false;
+                    repositionOpenPopovers();
+                });
+            },
+            { passive: true },
+        );
     }
 }

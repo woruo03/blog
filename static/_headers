@@ -1,10 +1,12 @@
-# 带内容指纹的静态构建资源（CSS / JS / 依赖库）：1 年不可变强缓存
+# 带内容指纹的静态构建资源（CSS / JS）：1 年不可变强缓存
 /css/*
   Cache-Control: public, max-age=31536000, immutable
 /js/*
   Cache-Control: public, max-age=31536000, immutable
+
+# 依赖库资源（含非指纹 KaTeX 字体）：30 天缓存 + 后台异步再验证（避免对非指纹字体声明 immutable）
 /lib/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
 
 # 图片资源（含指纹衍生图与固定名静态图片）：7 天缓存 + 后台异步再验证
 /img/*
@@ -22,7 +24,7 @@
 
 # 全局页面与安全策略标头
 /*
-  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://giscus.app; style-src 'self' 'unsafe-inline'; img-src 'self' https://img.woruo03.com data: blob:; font-src 'self' data:; connect-src 'self' https://giscus.app; frame-src https://giscus.app; form-action 'self'; upgrade-insecure-requests; frame-ancestors 'none'; object-src 'none'; base-uri 'none'
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

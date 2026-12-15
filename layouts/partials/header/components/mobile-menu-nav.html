@@ -10,7 +10,8 @@
   {{- end -}}
   {{- $submenuId := printf "fullscreen-submenu-%s" (.Identifier | default .Name | anchorize) -}}
   {{- $label := or .Name .Title -}}
-  {{- $isActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
+  {{- $urlTrim := strings.TrimRight "/" .URL -}}
+  {{- $isActive := and $highlight (ne .URL "") (or (eq .URL $currentPath) (strings.HasPrefix $currentPath (printf "%s/page/" $urlTrim))) -}}
   <div class="bf-mobile-menu-item px-2">
     <div class="flex items-center gap-4">
       <a
@@ -55,7 +56,8 @@
           <div class="ms-7 mt-4">
             {{ range .Children }}
               {{ $childLabel := or .Name .Title }}
-              {{- $childActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
+              {{- $childTrim := strings.TrimRight "/" .URL -}}
+              {{- $childActive := and $highlight (ne .URL "") (or (eq .URL $currentPath) (strings.HasPrefix $currentPath (printf "%s/page/" $childTrim))) -}}
               <a
                 href="{{ .URL }}"
                 {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}
@@ -87,7 +89,8 @@
 {{ if .Site.Menus.subnavigation }}
   <div class="flex flex-wrap gap-4 mt-8 pt-8 border-t bf-border-color">
     {{ range .Site.Menus.subnavigation }}
-      {{- $subActive := and $highlight (ne .URL "") (eq .URL $currentPath) -}}
+      {{- $subTrim := strings.TrimRight "/" .URL -}}
+      {{- $subActive := and $highlight (ne .URL "") (or (eq .URL $currentPath) (strings.HasPrefix $currentPath (printf "%s/page/" $subTrim))) -}}
       <a
         {{ with .URL }}href="{{ . }}"{{ end }}
         {{ with or .Name .Title .Pre }}aria-label="{{ . }}"{{ end }}

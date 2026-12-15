@@ -13,7 +13,6 @@ enableSearch = true
 enableCodeCopy = true
 enableStyledScrollbar = true
 enableStructuredBreadcrumbs = true
-replyByEmail = false
 defaultSocialImage = "img/og-default.png"
 hotlinkFeatureImage = true
 mediaOrigin = "https://img.woruo03.com"

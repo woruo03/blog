@@ -1,8 +1,8 @@
 <head>
   {{- $metaDescriptionOrder := .Site.Params.seo.metaDescriptionOrder | default (slice "summary" "description" "site") -}}
   {{- $metaDescriptionSources := dict
-    "summary" .Params.Summary
-    "description" .Params.Description
+    "summary" .RawSummary
+    "description" .Description
     "site" .Site.Params.description
   -}}
   {{- $metaDescription := "" -}}
@@ -15,7 +15,7 @@
   {{ partial "head/boot-script.html" . }}
   {{ partial "head/social.html" $headCtx }}
   {{ partial "head/styles.html" . }}
-  {{ if and .IsPage (ne .Layout "simple") }}
+  {{ if and .IsPage (eq .Layout "") }}
     <link rel="expect" href="#single_header" blocking="render">
   {{ end }}
   {{ partial "head/scripts.html" . }}

@@ -24,6 +24,7 @@ export function setupViewRecorder({
     let lastActiveTimestamp = document.hidden ? 0 : Date.now();
     let dwellTimer = null;
     let scrollCheckTimer = null;
+    let scrollRafId = null;
 
     function getTimelineForegroundMs() {
         if (
@@ -62,6 +63,12 @@ export function setupViewRecorder({
         reported = true;
         clearTimeout(dwellTimer);
         clearTimeout(scrollCheckTimer);
+        dwellTimer = null;
+        scrollCheckTimer = null;
+        if (scrollRafId !== null) {
+            cancelAnimationFrame(scrollRafId);
+            scrollRafId = null;
+        }
         window.removeEventListener("scroll", onScroll);
         document.removeEventListener("visibilitychange", onVisibilityChange);
     }
@@ -70,24 +77,23 @@ export function setupViewRecorder({
         if (reported) return;
         cancel();
 
+        const payload = { id: rawId, action: "view" };
+        if (visitorId) payload.vid = visitorId;
+
         safeFetch("/api/stats", {
             method: "POST",
             keepalive: true,
             priority: "low",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                id: rawId,
-                action: "view",
-                vid: visitorId,
-            }),
+            body: JSON.stringify(payload),
         })
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 if (!data) return;
                 if (!data.warning && !data.botIgnored) {
                     setStorage(storageKeyView, String(Date.now()));
+                    onReportData(data);
                 }
-                onReportData(data);
             })
             .catch(() => {});
     }
@@ -118,12 +124,10 @@ export function setupViewRecorder({
         }
     }
 
-    let scrollPending = false;
     function onScroll() {
-        if (scrollPending) return;
-        scrollPending = true;
-        requestAnimationFrame(() => {
-            scrollPending = false;
+        if (scrollRafId !== null) return;
+        scrollRafId = requestAnimationFrame(() => {
+            scrollRafId = null;
             checkScrollEngagement();
         });
     }
@@ -145,7 +149,7 @@ export function setupViewRecorder({
         }
     }
 
-    if (!document.hidden && document.visibilityState !== "prerender") {
+    if (!document.hidden) {
         scheduleDwellTimer();
         checkScrollEngagement();
     }

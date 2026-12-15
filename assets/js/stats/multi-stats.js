@@ -1,9 +1,10 @@
 // assets/js/stats/multi-stats.js
-// 列表卡片批量统计查询（单次 DOM 遍历 + 50 篇安全分片）
+// 列表卡片批量统计查询（单次 DOM 遍历 + 50 篇安全分片 + 接口异常展示占位符 "–"）
 
 import { formatNum, safeFetch, unpulse } from "./utils.js";
 
 const CHUNK_SIZE = 50;
+const FALLBACK_PLACEHOLDER = "–";
 
 export function initMultiStats(excludeId) {
     const map = new Map();
@@ -27,14 +28,30 @@ export function initMultiStats(excludeId) {
     const ids = Array.from(map.keys());
     if (ids.length === 0) return;
 
+    const renderFallback = (chunk) => {
+        chunk.forEach((id) => {
+            const nodes = map.get(id);
+            if (!nodes) return;
+            nodes.views.forEach((el) => unpulse(el, FALLBACK_PLACEHOLDER));
+            nodes.likes.forEach((el) => unpulse(el, FALLBACK_PLACEHOLDER));
+        });
+    };
+
     for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
         const chunk = ids.slice(i, i + CHUNK_SIZE);
         safeFetch("/api/stats?ids=" + encodeURIComponent(chunk.join(",")), {
             priority: "low",
         })
-            .then((r) => (r.ok ? r.json() : null))
+            .then((r) => {
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                return r.json();
+            })
             .then((res) => {
-                const data = res?.data || {};
+                if (!res || res.warning) {
+                    renderFallback(chunk);
+                    return;
+                }
+                const data = res.data || {};
                 chunk.forEach((id) => {
                     const nodes = map.get(id);
                     if (!nodes) return;
@@ -46,12 +63,7 @@ export function initMultiStats(excludeId) {
                 });
             })
             .catch(() => {
-                chunk.forEach((id) => {
-                    const nodes = map.get(id);
-                    if (!nodes) return;
-                    nodes.views.forEach((el) => unpulse(el, "0"));
-                    nodes.likes.forEach((el) => unpulse(el, "0"));
-                });
+                renderFallback(chunk);
             });
     }
 }

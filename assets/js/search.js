@@ -1,8 +1,30 @@
 // assets/js/search.js
 // 原生 <dialog> 搜索弹窗：快捷键零延迟瞬开、顶层离场兼容、首次索引补查、中文 IME 安全提交与 WAI-ARIA Combobox 导航
-(function () {
-    "use strict";
 
+import {
+    bindLightDismissFallback,
+    closeMobileMenuIfOpen,
+    closeTopLayer,
+    hideOpenPopovers,
+    onDomReady,
+    supportsTopLayerExit,
+} from "./shared/top-layer.js";
+
+const MAX_RENDERED_RESULTS = 40;
+const STATUS_DEBOUNCE_MS = 250;
+
+function isEditableTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el.isContentEditable
+    );
+}
+
+function initSearch() {
     const dialog = document.getElementById("search-wrapper");
     const modal = document.getElementById("search-modal");
     const input = document.getElementById("search-query");
@@ -20,7 +42,7 @@
     const shortcutHint = document.getElementById("search-shortcut-hint");
     const platform =
         navigator.userAgentData?.platform || navigator.platform || "";
-    if (shortcutHint && !/Mac|iPhone|iPad|iPod/i.test(platform)) {
+    if (shortcutHint && !/Mac|iPhone|iPad|iPod|iOS/i.test(platform)) {
         shortcutHint.textContent = "Ctrl K";
     }
 
@@ -29,6 +51,9 @@
     const idleHint = dialog.dataset.idleHint || "";
     const emptyTemplate = dialog.dataset.emptyTemplate || "%s";
     const countTemplate = dialog.dataset.countTemplate || "%d";
+    const loadingHint = dialog.dataset.loadingHint || "正在加载搜索索引…";
+    const errorHint =
+        dialog.dataset.errorHint || "搜索索引加载失败，请稍后重试";
     const isRtl =
         (document.documentElement.getAttribute("dir") || "").toLowerCase() ===
         "rtl";
@@ -36,64 +61,45 @@
     let fuse = null;
     let indexed = false;
     let indexLoading = false;
+    let fuseMissing = false;
     let resultLinks = [];
     let activeIndex = -1;
     let lastPointerX = null;
     let lastPointerY = null;
     let cleanupTimer = null;
-    let supportsDisplayTransition;
+    let statusTimer = null;
+    let instantRafOuter = null;
+    let instantRafInner = null;
 
-    // 惰性探测浏览器是否真正支持 display 离散过渡（避免 Firefox 129+ bug 1882408 假阳性）
-    function canTransitionDisplay() {
-        if (supportsDisplayTransition !== undefined) {
-            return supportsDisplayTransition;
+    function cancelInstantRaf() {
+        if (instantRafOuter !== null) {
+            window.cancelAnimationFrame(instantRafOuter);
+            instantRafOuter = null;
         }
-        if (
-            !window.CSS?.supports?.("transition-behavior", "allow-discrete") ||
-            !document.body
-        ) {
-            return false;
+        if (instantRafInner !== null) {
+            window.cancelAnimationFrame(instantRafInner);
+            instantRafInner = null;
         }
-        const probe = document.createElement("div");
-        probe.style.cssText =
-            "transition: display 1s allow-discrete !important; display: block;";
-        document.body.appendChild(probe);
-        window.getComputedStyle(probe).display;
-        probe.style.display = "none";
-        supportsDisplayTransition =
-            window.getComputedStyle(probe).display === "block";
-        probe.remove();
-        return supportsDisplayTransition;
     }
 
-    function supportsTopLayerExit() {
-        return (
-            Boolean(window.CSS?.supports?.("overlay", "auto")) &&
-            canTransitionDisplay()
-        );
-    }
-
-    function isEditableTarget(el) {
-        if (!el) return false;
-        const tag = el.tagName;
-        return (
-            tag === "INPUT" ||
-            tag === "TEXTAREA" ||
-            tag === "SELECT" ||
-            el.isContentEditable
-        );
-    }
-
-    function stripHtmlSafe(raw) {
-        if (!raw) return "";
-        const str = String(raw);
-        if (!/[<&]/.test(str)) return str.trim();
-        try {
-            const doc = new DOMParser().parseFromString(str, "text/html");
-            return (doc.body?.textContent || "").trim();
-        } catch (_) {
-            return str.replace(/<[^>]*>/g, "").trim();
+    function clearStatusTimer() {
+        if (statusTimer !== null) {
+            window.clearTimeout(statusTimer);
+            statusTimer = null;
         }
+    }
+
+    function announceStatus(message, { immediate = false } = {}) {
+        if (!statusEl) return;
+        clearStatusTimer();
+        if (immediate || !message) {
+            statusEl.textContent = message;
+            return;
+        }
+        statusTimer = window.setTimeout(() => {
+            statusTimer = null;
+            statusEl.textContent = message;
+        }, STATUS_DEBOUNCE_MS);
     }
 
     function updateClearButton() {
@@ -130,7 +136,7 @@
 
     function showEmptyState(state, message) {
         output.hidden = true;
-        output.textContent = "";
+        output.replaceChildren();
         resultLinks = [];
         activeIndex = -1;
         input.setAttribute("aria-expanded", "false");
@@ -143,8 +149,10 @@
         if (emptyText) {
             emptyText.textContent = message;
         }
-        if (statusEl) {
-            statusEl.textContent = state === "empty" ? message : "";
+        if (state === "empty" || state === "error") {
+            announceStatus(message, { immediate: state === "error" });
+        } else {
+            announceStatus("", { immediate: true });
         }
     }
 
@@ -155,28 +163,42 @@
     }
 
     function buildIndex() {
-        if (indexed || indexLoading) return;
+        if (indexed || indexLoading || fuseMissing) return;
+        if (typeof window.Fuse !== "function") {
+            fuseMissing = true;
+            if (dialog.open && input.value.trim().length > 0) {
+                showEmptyState("error", errorHint);
+            }
+            return;
+        }
         indexLoading = true;
         const baseURL = (dialog.getAttribute("data-url") || "/").replace(
             /\/?$/,
             "/",
         );
+        const fetchOptions = { credentials: "same-origin" };
+        if ("timeout" in AbortSignal) {
+            fetchOptions.signal = AbortSignal.timeout(8000);
+        }
 
-        fetch(`${baseURL}index.json`, { credentials: "same-origin" })
+        fetch(`${baseURL}index.json`, fetchOptions)
             .then((res) => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json();
             })
             .then((data) => {
                 if (typeof window.Fuse !== "function") {
+                    fuseMissing = true;
                     indexLoading = false;
+                    if (dialog.open && input.value.trim().length > 0) {
+                        showEmptyState("error", errorHint);
+                    }
                     return;
                 }
                 fuse = new window.Fuse(data, {
                     shouldSort: true,
                     ignoreLocation: true,
                     threshold: 0.0,
-                    includeMatches: true,
                     keys: [
                         { name: "title", weight: 0.8 },
                         { name: "section", weight: 0.2 },
@@ -194,6 +216,9 @@
             })
             .catch(() => {
                 indexLoading = false;
+                if (dialog.open && input.value.trim().length > 0) {
+                    showEmptyState("error", errorHint);
+                }
             });
     }
 
@@ -204,12 +229,14 @@
         const link = document.createElement("a");
         link.id = `search-result-${index}`;
         link.className = "bf-search-item";
+        link.dataset.index = String(index);
         link.setAttribute("role", "option");
         link.setAttribute("aria-selected", "false");
         if (item.externalUrl) {
             link.href = item.externalUrl;
             link.target = "_blank";
             link.rel = "noopener noreferrer";
+            link.dataset.external = "true";
         } else {
             link.href = item.permalink || "#";
         }
@@ -261,7 +288,8 @@
             main.appendChild(meta);
         }
 
-        const cleanSummary = stripHtmlSafe(item.summary);
+        // index.json 摘要在构建期已 plainify | htmlUnescape 为纯文本，直接写入 textContent 避免破坏 <dialog>/泛型等技术词条
+        const cleanSummary = String(item.summary || "").trim();
         if (cleanSummary) {
             const summaryEl = document.createElement("p");
             summaryEl.className = "bf-search-item-summary";
@@ -274,8 +302,7 @@
         arrow.setAttribute("aria-hidden", "true");
         arrow.textContent = isRtl ? "←" : "→";
 
-        link.appendChild(main);
-        link.appendChild(arrow);
+        link.append(main, arrow);
         li.appendChild(link);
         return { li, link };
     }
@@ -289,7 +316,13 @@
             return;
         }
 
+        if (fuseMissing) {
+            showEmptyState("error", errorHint);
+            return;
+        }
+
         if (!indexed) {
+            showEmptyState("loading", loadingHint);
             buildIndex();
             return;
         }
@@ -302,16 +335,16 @@
             return;
         }
 
+        const renderCount = Math.min(results.length, MAX_RENDERED_RESULTS);
         const fragment = document.createDocumentFragment();
         const links = [];
-        for (let i = 0; i < results.length; i++) {
+        for (let i = 0; i < renderCount; i++) {
             const { li, link } = buildResultItem(results[i].item, i);
             fragment.appendChild(li);
             links.push(link);
         }
 
-        output.textContent = "";
-        output.appendChild(fragment);
+        output.replaceChildren(fragment);
         output.hidden = false;
         if (emptyBox) emptyBox.hidden = true;
 
@@ -323,26 +356,7 @@
         const body = output.parentElement;
         if (body) body.scrollTop = 0;
 
-        if (statusEl) {
-            statusEl.textContent = countTemplate.replace(
-                "%d",
-                String(results.length),
-            );
-        }
-    }
-
-    function closeMobileMenuIfOpen() {
-        const menuToggle = document.getElementById("mobile-menu-toggle");
-        if (menuToggle && menuToggle.checked) {
-            menuToggle.checked = false;
-            document
-                .querySelectorAll(
-                    'label[role="button"][for="mobile-menu-toggle"]',
-                )
-                .forEach((label) => {
-                    label.setAttribute("aria-expanded", "false");
-                });
-        }
+        announceStatus(countTemplate.replace("%d", String(results.length)));
     }
 
     function openSearch({ instant = false } = {}) {
@@ -352,6 +366,7 @@
             window.clearTimeout(cleanupTimer);
             cleanupTimer = null;
         }
+        cancelInstantRaf();
 
         if (dialog.open) {
             if (dialog.hasAttribute("data-closing")) {
@@ -361,7 +376,8 @@
             return;
         }
 
-        closeMobileMenuIfOpen();
+        hideOpenPopovers();
+        closeMobileMenuIfOpen({ restoreFocus: false });
         resetSearchState();
         dialog.removeAttribute("data-closing");
 
@@ -375,16 +391,19 @@
         input.focus({ preventScroll: true });
 
         if (instant) {
-            window.requestAnimationFrame(() => {
-                window.requestAnimationFrame(() => {
+            instantRafOuter = window.requestAnimationFrame(() => {
+                instantRafOuter = null;
+                instantRafInner = window.requestAnimationFrame(() => {
+                    instantRafInner = null;
                     dialog.removeAttribute("data-instant");
                 });
             });
         }
     }
 
-    async function closeSearch({ instant = false } = {}) {
+    function closeSearch({ instant = false } = {}) {
         if (!dialog.open) return;
+        cancelInstantRaf();
 
         if (instant) {
             dialog.setAttribute("data-instant", "");
@@ -393,32 +412,7 @@
             return;
         }
 
-        if (supportsTopLayerExit()) {
-            dialog.removeAttribute("data-closing");
-            dialog.close();
-            return;
-        }
-
-        if (dialog.hasAttribute("data-closing")) return;
-        dialog.setAttribute("data-closing", "");
-
-        const animations =
-            typeof dialog.getAnimations === "function"
-                ? dialog
-                      .getAnimations({ subtree: true })
-                      .filter((anim) => anim.effect?.target === dialog)
-                : [];
-
-        if (animations.length > 0) {
-            await Promise.race([
-                Promise.allSettled(animations.map((anim) => anim.finished)),
-                new Promise((resolve) => window.setTimeout(resolve, 350)),
-            ]);
-        }
-
-        if (!dialog.hasAttribute("data-closing")) return;
-        dialog.removeAttribute("data-closing");
-        if (dialog.open) dialog.close();
+        closeTopLayer(dialog, { isPopover: false, timeoutMs: 350 });
     }
 
     // 触发按钮：点击走平滑过渡
@@ -441,6 +435,14 @@
     // 实时输入检索（兼容粘贴、剪切、拖拽与 IME 上屏）
     input.addEventListener("input", () => {
         executeQuery(input.value);
+    });
+
+    // 外链结果点击打开新标签页后主动收起搜索框
+    output.addEventListener("click", (event) => {
+        const item = event.target?.closest?.('.bf-search-item[data-external="true"]');
+        if (item) {
+            closeSearch({ instant: true });
+        }
     });
 
     // 键盘在弹窗内的列表导航与 IME 安全提交
@@ -479,8 +481,12 @@
                 return;
             }
             event.preventDefault();
-            if (activeIndex >= 0 && resultLinks[activeIndex]) {
-                resultLinks[activeIndex].click();
+            const activeLink = activeIndex >= 0 ? resultLinks[activeIndex] : null;
+            if (activeLink) {
+                activeLink.click();
+                if (activeLink.dataset.external === "true") {
+                    closeSearch({ instant: true });
+                }
             }
         }
     });
@@ -499,8 +505,8 @@
 
         const item = event.target?.closest?.(".bf-search-item");
         if (!item) return;
-        const idx = resultLinks.indexOf(item);
-        if (idx !== -1 && idx !== activeIndex) {
+        const idx = Number(item.dataset.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx !== activeIndex) {
             setActiveIndex(idx, { scroll: false });
         }
     });
@@ -509,8 +515,8 @@
     output.addEventListener("focusin", (event) => {
         const item = event.target?.closest?.(".bf-search-item");
         if (!item) return;
-        const idx = resultLinks.indexOf(item);
-        if (idx !== -1 && idx !== activeIndex) {
+        const idx = Number(item.dataset.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx !== activeIndex) {
             setActiveIndex(idx, { scroll: false });
         }
     });
@@ -525,6 +531,8 @@
 
     // 关闭完成后延迟清理状态，避免离场淡出期间内容突然坍缩
     dialog.addEventListener("close", () => {
+        cancelInstantRaf();
+        clearStatusTimer();
         const wasInstant = dialog.hasAttribute("data-instant");
         dialog.removeAttribute("data-closing");
         dialog.removeAttribute("data-instant");
@@ -541,44 +549,10 @@
         }, 200);
     });
 
-    // Safari 轻关闭降级：仅当按下与抬起均落在弹窗外部时才关闭（避免拖选文本误关）
-    if (!("closedBy" in HTMLDialogElement.prototype)) {
-        let pressedOutside = false;
-        const isOutside = (event) => {
-            const rect = dialog.getBoundingClientRect();
-            return (
-                event.clientX < rect.left ||
-                event.clientX > rect.right ||
-                event.clientY < rect.top ||
-                event.clientY > rect.bottom
-            );
-        };
-        dialog.addEventListener("pointerdown", (event) => {
-            pressedOutside =
-                event.isPrimary &&
-                (event.pointerType !== "mouse" || event.button === 0) &&
-                event.target === dialog &&
-                isOutside(event);
-        });
-        dialog.addEventListener("pointerup", (event) => {
-            const wasPressedOutside = pressedOutside;
-            pressedOutside = false;
-            if (
-                wasPressedOutside &&
-                event.isPrimary &&
-                (event.pointerType !== "mouse" || event.button === 0) &&
-                event.target === dialog &&
-                isOutside(event)
-            ) {
-                closeSearch({ instant: false });
-            }
-        });
-        dialog.addEventListener("pointercancel", () => {
-            pressedOutside = false;
-        });
-    }
+    // Safari 轻关闭降级
+    bindLightDismissFallback(dialog, () => closeSearch({ instant: false }));
 
-    // 全局键盘快捷键：/ 打开，Cmd/Ctrl + K 开关（零延迟瞬开）
+    // 全局键盘快捷键：/ 打开，Cmd/Ctrl + K 开关（零延迟瞬开；避免与其他已打开模态框重叠）
     document.addEventListener("keydown", (event) => {
         if (event.isComposing || event.keyCode === 229) return;
 
@@ -588,7 +562,11 @@
             !event.metaKey &&
             !event.altKey
         ) {
-            if (!dialog.open && !isEditableTarget(document.activeElement)) {
+            if (
+                !dialog.open &&
+                !isEditableTarget(document.activeElement) &&
+                !document.querySelector("dialog:modal")
+            ) {
                 event.preventDefault();
                 openSearch({ instant: true });
             }
@@ -601,6 +579,8 @@
             (event.metaKey || event.ctrlKey) &&
             !event.altKey
         ) {
+            const otherModal = document.querySelector("dialog:modal");
+            if (otherModal && otherModal !== dialog) return;
             event.preventDefault();
             if (dialog.open && !dialog.hasAttribute("data-closing")) {
                 closeSearch({ instant: true });
@@ -609,4 +589,6 @@
             }
         }
     });
-})();
+}
+
+onDomReady(initSearch);

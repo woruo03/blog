@@ -1,41 +1,72 @@
 // assets/js/smart-toc.js
-// 智能大纲 (smartTOC)：零重排偏移缓存、左侧滑轨高亮、平滑 0fr/1fr 子项折叠与容器跟随
-(function () {
-    "use strict";
+// 智能大纲 (smartTOC)：桌面端断点门控、零重排偏移缓存、左侧滑轨高亮、inert 无障碍子项折叠与滚动完成判定
 
-    // 视口阅读焦点线：紧随 60px 顶栏 + 20px 留白下方约 30px 处 (110px)
-    const SCROLL_FOCUS_THRESHOLD = 110;
-    const ACTIVE_CLASS = "active";
-    const reducedMotionMq =
-        typeof window.matchMedia === "function"
-            ? window.matchMedia("(prefers-reduced-motion: reduce)")
-            : null;
+import {
+    onDomReady,
+    prefersReducedMotion,
+    safeDecode,
+} from "./shared/top-layer.js";
+
+// 视口阅读焦点线：紧随 60px 顶栏 + 20px 留白下方约 30px 处 (110px)
+const SCROLL_FOCUS_THRESHOLD = 110;
+const ACTIVE_CLASS = "active";
+const DESKTOP_TOC_MQ = "(min-width: 1024px)";
+const SCROLL_KEYS = new Set([
+    "ArrowDown",
+    "ArrowUp",
+    "PageDown",
+    "PageUp",
+    "Home",
+    "End",
+    " ",
+]);
+
+function initTOC() {
+    const toc = document.getElementById("TableOfContents");
+    if (!toc) return;
+    const tocView = document.getElementById("TOCView");
+    const collapseInactive = tocView?.dataset.collapseUnfocused === "true";
+
+    // 先匹配有效标题锚点，若无有效目标则保持原生展开状态并直接退出
+    const linkMap = new Map();
+    toc.querySelectorAll('a[href^="#"]').forEach((link) => {
+        const targetId = safeDecode(
+            (link.getAttribute("href") || "").replace(/^#/, ""),
+        );
+        if (targetId) linkMap.set(targetId, link);
+    });
+
+    const validAnchors = [...document.querySelectorAll(".anchor")]
+        .map((anchor) => ({
+            el: anchor.parentElement || anchor,
+            id: safeDecode(anchor.id),
+        }))
+        .filter((item) => linkMap.has(item.id));
+
+    if (!validAnchors.length) return;
 
     let isJumpingToAnchor = false;
     let targetAnchorId = null;
-    let jumpTimeout = null;
+    let jumpIdleTimer = null;
+    let jumpMaxTimer = null;
     let currentActiveId = null;
     let prevActiveLink = null;
     let openPanels = new Set();
     let scrollFollowRafId = null;
     let indicatorRafId = null;
     let offsetsRafId = null;
+    let scrollRafId = null;
     let visibleAnchors = [];
     let anchorOffsets = [];
     let docScrollHeight = 0;
-
-    function prefersReducedMotion() {
-        return Boolean(reducedMotionMq?.matches);
-    }
-
-    function safeDecode(str) {
-        if (!str) return "";
-        try {
-            return decodeURIComponent(str);
-        } catch (_) {
-            return str;
-        }
-    }
+    let desktopEnabled = false;
+    let initializedDom = false;
+    let indicator = null;
+    let resizeObserver = null;
+    let bodyObserver = null;
+    let prevIsZen = Boolean(
+        document.body?.classList.contains("zen-mode-enable"),
+    );
 
     function cancelPendingIndicator() {
         if (indicatorRafId) {
@@ -44,7 +75,28 @@
         }
     }
 
-    function measureOffsets(validAnchors) {
+    function clearJumpTimers() {
+        if (jumpIdleTimer) {
+            clearTimeout(jumpIdleTimer);
+            jumpIdleTimer = null;
+        }
+        if (jumpMaxTimer) {
+            clearTimeout(jumpMaxTimer);
+            jumpMaxTimer = null;
+        }
+    }
+
+    function releaseJumpLock() {
+        if (!isJumpingToAnchor) return;
+        isJumpingToAnchor = false;
+        targetAnchorId = null;
+        clearJumpTimers();
+    }
+
+    function measureOffsets() {
+        if (!desktopEnabled || (tocView && tocView.offsetParent === null)) {
+            return;
+        }
         const scrollY = window.scrollY;
         visibleAnchors = [];
         anchorOffsets = [];
@@ -57,10 +109,10 @@
         docScrollHeight = document.documentElement.scrollHeight;
     }
 
-    function getActiveAnchorId(validAnchors) {
+    function getActiveAnchorId() {
         if (isJumpingToAnchor && targetAnchorId) return targetAnchorId;
         if (visibleAnchors.length === 0) {
-            measureOffsets(validAnchors);
+            measureOffsets();
             if (visibleAnchors.length === 0) return "";
         }
 
@@ -110,12 +162,13 @@
         return visibleAnchors[candidateIndex].id;
     }
 
-    function wrapCollapsibleSublists(toc) {
+    function wrapCollapsibleSublists() {
         const sublists = [...toc.querySelectorAll("li > ul")];
         sublists.forEach((ul) => {
             if (ul.parentElement?.classList.contains("toc-sub-inner")) return;
             const panel = document.createElement("div");
             panel.className = "toc-sub-panel";
+            panel.inert = true;
             const inner = document.createElement("div");
             inner.className = "toc-sub-inner";
             ul.parentNode.insertBefore(panel, ul);
@@ -124,7 +177,7 @@
         });
     }
 
-    function positionIndicator(toc, indicator, link, { instant = false } = {}) {
+    function positionIndicator(link, { instant = false } = {}) {
         if (!indicator) return;
         if (!link || link.offsetParent === null) {
             indicator.style.opacity = "0";
@@ -152,13 +205,12 @@
         }
     }
 
-    function updateTOC(
-        { toc, tocView, indicator, validAnchors, linkMap, collapseInactive },
-        { instantIndicator = false } = {},
-    ) {
-        if (tocView && tocView.offsetParent === null) return false;
+    function updateTOC({ instantIndicator = false } = {}) {
+        if (!desktopEnabled || (tocView && tocView.offsetParent === null)) {
+            return false;
+        }
 
-        const activeId = getActiveAnchorId(validAnchors);
+        const activeId = getActiveAnchorId();
         if (!activeId || activeId === currentActiveId) return false;
         currentActiveId = activeId;
 
@@ -190,10 +242,12 @@
                 openPanels.forEach((panel) => {
                     if (!nextOpenPanels.has(panel)) {
                         panel.classList.remove("toc-open");
+                        panel.inert = true;
                     }
                 });
                 nextOpenPanels.forEach((panel) => {
                     if (!openPanels.has(panel)) {
+                        panel.inert = false;
                         panel.classList.add("toc-open");
                     }
                 });
@@ -205,7 +259,7 @@
             const targetLink = nextActiveLink;
             indicatorRafId = requestAnimationFrame(() => {
                 indicatorRafId = null;
-                positionIndicator(toc, indicator, targetLink, {
+                positionIndicator(targetLink, {
                     instant: instantIndicator,
                 });
             });
@@ -239,185 +293,214 @@
         return true;
     }
 
-    function initTOC() {
-        const toc = document.getElementById("TableOfContents");
-        if (!toc) return;
-        const tocView = document.getElementById("TOCView");
-        const collapseInactive = tocView?.dataset.collapseUnfocused === "true";
-
-        // 先匹配有效标题锚点，若无有效目标则保持原生展开状态并直接退出
-        const linkMap = new Map();
-        toc.querySelectorAll('a[href^="#"]').forEach((link) => {
-            const targetId = safeDecode(
-                (link.getAttribute("href") || "").replace(/^#/, ""),
-            );
-            if (targetId) linkMap.set(targetId, link);
+    const scheduleOffsetRefresh = () => {
+        if (!desktopEnabled || offsetsRafId) return;
+        offsetsRafId = requestAnimationFrame(() => {
+            offsetsRafId = null;
+            if (!desktopEnabled) return;
+            measureOffsets();
+            const changed = updateTOC({ instantIndicator: true });
+            if (!changed && prevActiveLink) {
+                cancelPendingIndicator();
+                positionIndicator(prevActiveLink, { instant: true });
+            }
         });
+    };
 
-        const validAnchors = [...document.querySelectorAll(".anchor")]
-            .map((anchor) => ({
-                el: anchor.parentElement || anchor,
-                id: safeDecode(anchor.id),
-            }))
-            .filter((item) => linkMap.has(item.id));
-
-        if (!validAnchors.length) return;
-
-        if (collapseInactive) {
-            wrapCollapsibleSublists(toc);
+    const onScroll = () => {
+        if (isJumpingToAnchor && !("onscrollend" in window)) {
+            clearTimeout(jumpIdleTimer);
+            jumpIdleTimer = setTimeout(releaseJumpLock, 200);
         }
+        if (scrollRafId) return;
+        scrollRafId = requestAnimationFrame(() => {
+            scrollRafId = null;
+            updateTOC();
+        });
+    };
 
-        const indicator = document.createElement("span");
+    const onKeydown = (e) => {
+        if (isJumpingToAnchor && SCROLL_KEYS.has(e.key)) releaseJumpLock();
+    };
+
+    const onHashChange = () => {
+        const hashId = safeDecode(window.location.hash.substring(1));
+        if (isJumpingToAnchor && hashId === targetAnchorId) return;
+        currentActiveId = null;
+        updateTOC();
+    };
+
+    const onPanelTransitionFinish = (event) => {
+        if (event.propertyName === "grid-template-rows" && prevActiveLink) {
+            cancelPendingIndicator();
+            positionIndicator(prevActiveLink);
+        }
+    };
+
+    const onTocClick = (event) => {
+        if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+        ) {
+            return;
+        }
+        const link = event.target?.closest?.('a[href^="#"]');
+        if (!link || !toc.contains(link)) return;
+        const href = link.getAttribute("href");
+        targetAnchorId = safeDecode(href.substring(1));
+        isJumpingToAnchor = true;
+        updateTOC();
+
+        clearJumpTimers();
+        // scrollend 不触发（例如目标已在视口内）或浏览器不支持 scrollend 时的空闲兜底
+        jumpIdleTimer = setTimeout(releaseJumpLock, 250);
+        jumpMaxTimer = setTimeout(releaseJumpLock, 2500);
+    };
+
+    const observeRoot =
+        document.getElementById("content-column")?.closest("article") ||
+        document.body;
+
+    function ensureDomInitialized() {
+        if (initializedDom) return;
+        initializedDom = true;
+        if (collapseInactive) {
+            wrapCollapsibleSublists();
+        }
+        indicator = document.createElement("span");
         indicator.className = "toc-active-indicator";
         indicator.setAttribute("aria-hidden", "true");
         toc.appendChild(indicator);
 
-        const config = {
-            toc,
-            tocView,
-            indicator,
-            validAnchors,
-            linkMap,
-            collapseInactive,
-        };
+        toc.addEventListener("transitionend", onPanelTransitionFinish);
+        toc.addEventListener("transitioncancel", onPanelTransitionFinish);
+        toc.addEventListener("click", onTocClick);
+    }
 
-        // 同步完成首帧折叠与激活态；updateTOC 已排期单次指示条定位，次帧再开启折叠过渡
-        measureOffsets(validAnchors);
-        updateTOC(config, { instantIndicator: true });
+    function enableDesktop() {
+        if (desktopEnabled) return;
+        desktopEnabled = true;
+        ensureDomInitialized();
+
+        measureOffsets();
+        currentActiveId = null;
+        updateTOC({ instantIndicator: true });
         tocView?.classList.add("smart-toc-ready");
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
-                tocView?.classList.add("smart-toc-animated");
+                if (desktopEnabled) tocView?.classList.add("smart-toc-animated");
             });
         });
-
-        const scheduleOffsetRefresh = () => {
-            if (offsetsRafId) return;
-            offsetsRafId = requestAnimationFrame(() => {
-                offsetsRafId = null;
-                measureOffsets(validAnchors);
-                const changed = updateTOC(config, { instantIndicator: true });
-                if (!changed && prevActiveLink) {
-                    cancelPendingIndicator();
-                    positionIndicator(toc, indicator, prevActiveLink, {
-                        instant: true,
-                    });
-                }
-            });
-        };
-
-        // 折叠子项过渡结束或被快速滚动中断时重新校准左侧指示条位置
-        const onPanelTransitionFinish = (event) => {
-            if (
-                event.propertyName === "grid-template-rows" &&
-                prevActiveLink
-            ) {
-                cancelPendingIndicator();
-                positionIndicator(toc, indicator, prevActiveLink);
-            }
-        };
-        toc.addEventListener("transitionend", onPanelTransitionFinish);
-        toc.addEventListener("transitioncancel", onPanelTransitionFinish);
-
-        toc.addEventListener("click", (event) => {
-            const link = event.target?.closest?.('a[href^="#"]');
-            if (!link || !toc.contains(link)) return;
-            const href = link.getAttribute("href");
-            targetAnchorId = safeDecode(href.substring(1));
-            isJumpingToAnchor = true;
-            updateTOC(config);
-
-            clearTimeout(jumpTimeout);
-            jumpTimeout = setTimeout(() => {
-                isJumpingToAnchor = false;
-                targetAnchorId = null;
-            }, 1000);
-        });
-
-        const SCROLL_KEYS = new Set([
-            "ArrowDown",
-            "ArrowUp",
-            "PageDown",
-            "PageUp",
-            "Home",
-            "End",
-            " ",
-        ]);
-        const releaseJumpLock = () => {
-            if (!isJumpingToAnchor) return;
-            isJumpingToAnchor = false;
-            targetAnchorId = null;
-            clearTimeout(jumpTimeout);
-        };
-        window.addEventListener("wheel", releaseJumpLock, { passive: true });
-        window.addEventListener("touchmove", releaseJumpLock, {
-            passive: true,
-        });
-        window.addEventListener("keydown", (e) => {
-            if (isJumpingToAnchor && SCROLL_KEYS.has(e.key)) releaseJumpLock();
-        });
-        if ("onscrollend" in window) {
-            window.addEventListener("scrollend", releaseJumpLock, {
-                passive: true,
-            });
-        }
-
-        let rafId = null;
-        const onScroll = () => {
-            if (rafId) return;
-            rafId = requestAnimationFrame(() => {
-                rafId = null;
-                updateTOC(config);
-            });
-        };
 
         window.addEventListener("scroll", onScroll, { passive: true });
         window.addEventListener("resize", scheduleOffsetRefresh, {
             passive: true,
         });
-        window.addEventListener("load", scheduleOffsetRefresh, { once: true });
-        window.addEventListener("hashchange", () => {
-            const hashId = safeDecode(window.location.hash.substring(1));
-            if (isJumpingToAnchor && hashId === targetAnchorId) return;
-            currentActiveId = null;
-            updateTOC(config);
+        window.addEventListener("pageshow", scheduleOffsetRefresh);
+        window.addEventListener("hashchange", onHashChange);
+        window.addEventListener("wheel", releaseJumpLock, { passive: true });
+        window.addEventListener("touchmove", releaseJumpLock, {
+            passive: true,
         });
+        window.addEventListener("keydown", onKeydown);
+        if ("onscrollend" in window) {
+            window.addEventListener("scrollend", releaseJumpLock, {
+                passive: true,
+            });
+        }
+        if (document.readyState !== "complete") {
+            window.addEventListener("load", scheduleOffsetRefresh, {
+                once: true,
+            });
+        }
 
-        // 监听整个 article（含顶部封面/横幅显隐与专栏折叠）以准确同步标题纵向偏移
-        const observeRoot =
-            document.getElementById("content-column")?.closest("article") ||
-            document.body;
         if (observeRoot) {
             if ("ResizeObserver" in window) {
-                new ResizeObserver(scheduleOffsetRefresh).observe(observeRoot);
+                resizeObserver = new ResizeObserver(scheduleOffsetRefresh);
+                resizeObserver.observe(observeRoot);
             }
             observeRoot.addEventListener("toggle", scheduleOffsetRefresh, {
                 capture: true,
             });
         }
 
-        document.fonts?.ready?.then(scheduleOffsetRefresh);
+        document.fonts?.ready?.then(() => {
+            if (desktopEnabled) scheduleOffsetRefresh();
+        });
 
         if (document.body) {
-            new MutationObserver(() => {
-                if (!document.body.classList.contains("zen-mode-enable")) {
-                    scheduleOffsetRefresh();
-                }
-            }).observe(document.body, {
+            prevIsZen = document.body.classList.contains("zen-mode-enable");
+            bodyObserver = new MutationObserver(() => {
+                const isZen =
+                    document.body.classList.contains("zen-mode-enable");
+                if (isZen === prevIsZen) return;
+                prevIsZen = isZen;
+                if (!isZen) scheduleOffsetRefresh();
+            });
+            bodyObserver.observe(document.body, {
                 attributes: true,
                 attributeFilter: ["class"],
             });
         }
-
-        const desktopMq = window.matchMedia("(min-width: 1024px)");
-        desktopMq.addEventListener("change", (e) => {
-            if (e.matches) scheduleOffsetRefresh();
-        });
     }
 
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", initTOC, { once: true });
-    } else {
-        initTOC();
+    function disableDesktop() {
+        if (!desktopEnabled) return;
+        desktopEnabled = false;
+        releaseJumpLock();
+        cancelPendingIndicator();
+        if (scrollFollowRafId) {
+            cancelAnimationFrame(scrollFollowRafId);
+            scrollFollowRafId = null;
+        }
+        if (offsetsRafId) {
+            cancelAnimationFrame(offsetsRafId);
+            offsetsRafId = null;
+        }
+        if (scrollRafId) {
+            cancelAnimationFrame(scrollRafId);
+            scrollRafId = null;
+        }
+
+        window.removeEventListener("scroll", onScroll);
+        window.removeEventListener("resize", scheduleOffsetRefresh);
+        window.removeEventListener("pageshow", scheduleOffsetRefresh);
+        window.removeEventListener("hashchange", onHashChange);
+        window.removeEventListener("wheel", releaseJumpLock);
+        window.removeEventListener("touchmove", releaseJumpLock);
+        window.removeEventListener("keydown", onKeydown);
+        if ("onscrollend" in window) {
+            window.removeEventListener("scrollend", releaseJumpLock);
+        }
+        window.removeEventListener("load", scheduleOffsetRefresh);
+
+        if (resizeObserver) {
+            resizeObserver.disconnect();
+            resizeObserver = null;
+        }
+        if (observeRoot) {
+            observeRoot.removeEventListener("toggle", scheduleOffsetRefresh, {
+                capture: true,
+            });
+        }
+        if (bodyObserver) {
+            bodyObserver.disconnect();
+            bodyObserver = null;
+        }
     }
-})();
+
+    const desktopMq = window.matchMedia?.(DESKTOP_TOC_MQ);
+    if (!desktopMq || desktopMq.matches) {
+        enableDesktop();
+    }
+    desktopMq?.addEventListener?.("change", (event) => {
+        if (event.matches) enableDesktop();
+        else disableDesktop();
+    });
+}
+
+onDomReady(initTOC);

@@ -47,7 +47,7 @@
     <meta property="og:image" content="{{ $customSocialImageURL }}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="{{ $customSocialImageURL }}">
-    <meta name="twitter:title" content="{{ .Title | plainify | emojify }}">
+    <meta name="twitter:title" content="{{ (.Params.seoTitle | default .Title) | plainify | emojify }}">
     {{ with $metaDescription }}
       <meta name="twitter:description" content="{{ . | plainify }}">
     {{ end }}

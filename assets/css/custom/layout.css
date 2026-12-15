@@ -2,97 +2,93 @@
    全局宽屏容器、正文阅读布局、专注模式 (ZenMode) 与零重排阅读进度条
    ============================================================ */
 
-/* 0. 固定顶栏焦点防遮挡 (WCAG 2.4.11) 与暗色模式打印白底修复 */
+/* 0. 固定顶栏焦点防遮挡 (WCAG 2.4.11)、中和脚注与主内容双重偏移、暗色模式打印白底修复 */
 :root {
     scroll-padding-top: 5rem;
 }
 
-#main-content {
+#main-content,
+[id^="fn"],
+[id^="fnref"] {
     scroll-margin-top: 0;
 }
 
+/* 修补 Blowfish main.css 中 @media print { html } (0,0,1) 低于 html.dark (0,1,1) 的优先级问题 */
 @media print {
     html.dark {
         color-scheme: light only;
     }
 }
 
-/* 1. 全局容器自适应扩展：从 1280px 扩展到 1440px，精简过大内边距 */
-@media (min-width: 1024px) {
+/* 1. 全局容器自适应扩展（仅限 screen，避免破坏 Blowfish @media print 白纸排版） */
+@media screen and (width >= 1024px) {
     body {
-        max-width: 1440px !important;
-        padding-inline: 2.5rem !important;
+        max-width: var(--bf-page-max-width);
+        padding-inline: var(--bf-page-gutter);
     }
 }
 
-@media (min-width: 1440px) {
-    body {
-        padding-inline: 3rem !important;
-    }
+/* 2. 正常阅读模式（同时感知 boot-script 预绘制 data-zen-mode 与运行时 body.zen-mode-enable） */
+html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) :is(#single_header, #content-column, article > footer) {
+    max-width: 56rem;
 }
 
-/* 2. 正常阅读模式（未开启 ZenMode）：标题、内容列（含正文/分享/相关文章）与底部（翻页/Giscus）严格等宽 */
-body:not(.zen-mode-enable) #single_header,
-body:not(.zen-mode-enable) #content-column,
-body:not(.zen-mode-enable) article footer {
-    max-width: 56rem !important;
+html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) :is(#single_header, article > footer) {
+    width: 100%;
 }
 
-body:not(.zen-mode-enable) #single_header,
-body:not(.zen-mode-enable) article footer {
-    width: 100% !important;
-}
-
-body:not(.zen-mode-enable) #content-column {
+html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) #content-column {
     flex: 1 1 auto;
     min-width: 0;
 }
 
-body:not(.zen-mode-enable) .article-content {
-    width: 100% !important;
-    max-width: 100% !important;
+html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) .article-content {
+    width: 100%;
+    max-width: 100%;
 }
 
-@media (min-width: 1024px) {
-    body:not(.zen-mode-enable) #content-column {
+@media screen and (width >= 1024px) {
+    html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) #content-column {
         flex: 1 1 0%;
     }
 
-    body:not(.zen-mode-enable) #toc-column {
+    html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) #toc-column {
         flex: 0 0 18rem;
-        max-width: 18rem !important;
+        max-width: 18rem;
     }
 
     /* 1024px–1279px 含目录页时，让标题与底部跟随内容列可用宽度缩放，保持上下 0px 偏差 */
-    body:not(.zen-mode-enable) article:has(#toc-column) #single_header,
-    body:not(.zen-mode-enable) article:has(#toc-column) footer {
-        max-width: min(56rem, calc(100% - 18rem)) !important;
+    html:not([data-zen-mode="true"]) body:not(.zen-mode-enable) article:has(#toc-column) > :is(#single_header, footer) {
+        max-width: min(56rem, calc(100% - 18rem));
     }
 }
 
-/* 3. 专注模式 (ZenMode)：折叠右侧大纲，正文、标题与底部全宽舒展 */
-body.zen-mode-enable #toc-column {
-    display: none !important;
+/* 3. 专注模式 (ZenMode)：折叠右侧大纲，正文、标题与底部全宽舒展（零首帧 CLS） */
+:is(html[data-zen-mode="true"], body.zen-mode-enable) #toc-column {
+    display: none;
 }
 
-body.zen-mode-enable #content-column {
-    max-width: 100% !important;
-    flex: 1 1 100% !important;
+:is(html[data-zen-mode="true"], body.zen-mode-enable) #content-column {
+    max-width: 100%;
+    flex: 1 1 100%;
 }
 
-body.zen-mode-enable #single_header,
-body.zen-mode-enable .article-content,
-body.zen-mode-enable article footer {
-    max-width: 100% !important;
-    width: 100% !important;
+:is(html[data-zen-mode="true"], body.zen-mode-enable) :is(#single_header, .article-content, article > footer) {
+    max-width: 100%;
+    width: 100%;
 }
 
-/* 4. 现代零重排阅读进度条：合成层 transform: scaleX() + CSS Scroll-Driven Animation */
+/* 4. 现代零重排阅读进度条：高于顶栏 z-100，合成层 transform: scaleX() + Scroll-Driven Animation */
 #reading-progress {
-    width: 100% !important;
-    height: 2px !important;
+    z-index: 105;
+    width: 100%;
+    height: 2px;
     transform-origin: 0 50%;
     transform: scaleX(0);
+}
+
+#reading-progress:dir(rtl) {
+    transform-origin: 100% 50%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -125,11 +121,9 @@ body.zen-mode-enable article footer {
     visibility: hidden;
     opacity: 0;
     translate: none;
-    transform: translateY(var(--distance-base));
     transition:
-        opacity var(--duration-quick) var(--ease-out),
-        transform var(--duration-quick) var(--ease-out),
-        visibility 0ms linear var(--duration-quick);
+        opacity var(--duration-micro) var(--ease-hover),
+        visibility 0ms linear var(--duration-micro);
 }
 
 #scroll-to-top:not([data-visible="true"]) a {
@@ -140,10 +134,8 @@ body.zen-mode-enable article footer {
     pointer-events: auto;
     visibility: visible;
     opacity: 1;
-    transform: translateY(0);
     transition:
-        opacity var(--duration-fast) var(--ease-out),
-        transform var(--duration-fast) var(--ease-out),
+        opacity var(--duration-micro) var(--ease-hover),
         visibility 0ms linear 0ms;
 }
 
@@ -158,9 +150,7 @@ body.zen-mode-enable article footer {
     transition:
         color var(--duration-quick) var(--ease-hover),
         border-color var(--duration-quick) var(--ease-hover),
-        background-color var(--duration-quick) var(--ease-hover),
-        box-shadow var(--duration-quick) var(--ease-hover),
-        transform var(--duration-press) var(--ease-out);
+        background-color var(--duration-quick) var(--ease-hover);
 }
 
 html.dark #scroll-to-top a {
@@ -169,15 +159,43 @@ html.dark #scroll-to-top a {
 
 @media (hover: hover) and (pointer: fine) {
     #scroll-to-top a:hover {
-        border-color: rgba(var(--color-primary-500), 0.75);
-        color: rgb(var(--color-primary-600));
+        border-color: var(--bf-accent-border-strong);
+        color: var(--bf-accent);
         box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
     }
 
     html.dark #scroll-to-top a:hover {
-        border-color: rgba(var(--color-primary-400), 0.75);
-        color: rgb(var(--color-primary-400));
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #scroll-to-top {
+        transform: translateY(var(--distance-base));
+        transition:
+            opacity var(--duration-quick) var(--ease-out),
+            transform var(--duration-quick) var(--ease-out),
+            visibility 0ms linear var(--duration-quick);
+    }
+
+    #scroll-to-top[data-visible="true"] {
+        transform: translateY(0);
+        transition:
+            opacity var(--duration-fast) var(--ease-out),
+            transform var(--duration-fast) var(--ease-out),
+            visibility 0ms linear 0ms;
+    }
+
+    #scroll-to-top a {
+        transition:
+            color var(--duration-quick) var(--ease-hover),
+            border-color var(--duration-quick) var(--ease-hover),
+            background-color var(--duration-quick) var(--ease-hover),
+            transform var(--duration-press) var(--ease-out);
+    }
+
+    #scroll-to-top a:active {
+        transform: scale(var(--scale-press));
     }
 }
 
@@ -187,35 +205,32 @@ html.dark #scroll-to-top a {
     }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    #scroll-to-top a:active {
-        transform: scale(var(--scale-press));
-    }
+/* 6. medium-zoom 图片灯箱层级校准与减弱动效保护 */
+.medium-zoom-overlay {
+    z-index: 109;
+}
+
+.medium-zoom-image--opened {
+    z-index: 110;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    #scroll-to-top {
-        transform: none;
-        transition:
-            opacity var(--duration-micro) var(--ease-hover),
-            visibility 0ms linear var(--duration-micro);
-    }
-
-    #scroll-to-top[data-visible="true"] {
-        transition:
-            opacity var(--duration-micro) var(--ease-hover),
-            visibility 0ms linear 0ms;
-    }
-
-    #scroll-to-top a {
-        transition:
-            color var(--duration-quick) var(--ease-hover),
-            border-color var(--duration-quick) var(--ease-hover),
-            background-color var(--duration-quick) var(--ease-hover);
+    .medium-zoom-overlay,
+    .medium-zoom-image {
+        transition: none !important;
     }
 }
 
-/* 6. 显式链接下划线（静态属性选择器驱动，替代动态注入 <style>） */
-html[data-underline-links="true"] a {
+/* 7. 显式链接下划线（排除纯图标与多段卡片外壳，精准作用于卡片标题文本） */
+html[data-underline-links="true"]
+    a:not(
+        #scroll-to-top a,
+        .bf-header-icon-btn,
+        .bf-mobile-menu-icon,
+        .bf-share-btn,
+        .bf-search-item,
+        .bf-term-card > a
+    ),
+html[data-underline-links="true"] :is(.bf-search-item-title, .bf-term-card__title) {
     text-decoration: underline !important;
 }

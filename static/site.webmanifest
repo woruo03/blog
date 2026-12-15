@@ -1,6 +1,11 @@
 {
+  "id": "/",
   "name": "woruo03's Blog",
   "short_name": "woruo03",
+  "description": "woruo03 的学习笔记与 ACG 相关内容",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
@@ -13,7 +18,7 @@
       "type": "image/png"
     }
   ],
-  "theme_color": "#0284c7",
-  "background_color": "#171717",
+  "theme_color": "#2563eb",
+  "background_color": "#1e293b",
   "display": "standalone"
 }

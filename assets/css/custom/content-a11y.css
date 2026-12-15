@@ -4,9 +4,9 @@
 
 /* 1. 打字机组件防抖占位（消除 CLS 高度跳变，与 Blowfish sm: 640px 对齐） */
 .typeit-quote {
-    display: block !important;
+    display: block;
     min-height: 4.5rem;
-    line-height: 1.4 !important;
+    line-height: 1.4;
 }
 
 @media (width < 640px) {
@@ -21,11 +21,16 @@
     contain-intrinsic-block-size: auto 25rem;
 }
 
-/* 3. Mermaid 防溢出、柔和渲染显现与暗色模式连线标签对比度修复 (WCAG AA >= 4.5:1) */
+/* 3. Mermaid 防溢出、柔和渲染显现与暗色模式连线标签对比度修复（跟随全部 16 套 Blowfish 配色） */
 pre.mermaid {
     max-width: 100%;
     overflow-x: auto;
-    transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    pre.mermaid {
+        transition: opacity var(--duration-fast) var(--ease-out);
+    }
 }
 
 @media (scripting: enabled) {
@@ -34,22 +39,17 @@ pre.mermaid {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    pre.mermaid {
-        transition: none;
-    }
-}
-
+/* 保留 !important 以覆写 Mermaid 运行时注入的高优先级内联 SVG 样式 */
 html.dark .mermaid .edgeLabel,
 html.dark .mermaid .edgeLabel p,
 html.dark .mermaid .edgeLabel span {
-    color: #f1f5f9 !important;
+    color: rgb(var(--color-neutral-100)) !important;
 }
 
 html.dark .mermaid .edgeLabel .labelBkg,
 html.dark .mermaid .edgeLabel rect {
-    background-color: #334155 !important;
-    fill: #334155 !important;
+    background-color: rgb(var(--color-neutral-700)) !important;
+    fill: rgb(var(--color-neutral-700)) !important;
 }
 
 /* 4. 统一键盘焦点无障碍环（0 优先级基线，不覆盖组件定制 outline-offset） */
@@ -66,16 +66,19 @@ html.dark .mermaid .edgeLabel rect {
     outline-offset: 2px;
 }
 
+/* 仅消除非键盘点击时的 outline，保留元素自身投影（如 #scroll-to-top a 悬浮阴影） */
 :is(
     #button_likes,
     #zen-mode-button,
     #scroll-to-top a,
     .bf-mobile-menu-icon,
     .bf-settings-select,
+    .bf-search-clear,
+    .bf-search-close,
+    .bf-search-item,
     dialog.bf-a11y-dialog button
 ):focus:not(:focus-visible) {
     outline: none;
-    box-shadow: none;
 }
 
 :is(.ios-toggle, .bf-settings-segment-option):has(input:focus-visible) {
@@ -104,9 +107,9 @@ html.dark .mermaid .edgeLabel rect {
 @media (scripting: none) {
     span[id^="views_"],
     span[id^="likes_"] {
-        color: inherit !important;
-        background: transparent !important;
-        animation: none !important;
+        color: inherit;
+        background: transparent;
+        animation: none;
     }
 
     .bf-share-copy-wrap {
