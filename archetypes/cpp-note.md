@@ -7,7 +7,7 @@ summary: ""
 tags: ["cpp"]
 categories: ["学习笔记"]
 series: ["cpp-notes"]
-series_order: 6
+series_order: 7
 slug: "{{ .File.ContentBaseName }}"
 draft: true
 showTableOfContents: true

@@ -1,7 +1,7 @@
 ---
 title: "C++ 问题排查专题"
 date: 2026-11-30
-lastmod: 2026-12-10
+lastmod: 2026-12-18
 description: "持续整理的 C++ 问题排查笔记，涵盖 Linux 程序崩溃定位（信号与内核日志、Core Dump、GDB、ASan/UBSan）、内存泄漏检测工具选型（Valgrind、LSan、堆剖析与 eBPF），以及排查流程与 RAII 防漏盲区。"
 summary: "C++ 问题排查专题笔记，按崩溃定位、内存泄漏检测、线上线下排查流程与源码预防的顺序梳理 Linux 下常用诊断工具、真实命令示例及常见误区。"
 tags: ["cpp", "GDB", "Valgrind", "Core Dump", "内存泄漏", "问题排查"]
@@ -264,6 +264,8 @@ user = 0x0
 > ```
 >
 > 若提示找不到 `libasan` / `libubsan`，按发行版安装对应运行库即可（如 Fedora 的 `libasan` / `libubsan`，Debian/Ubuntu 的 `libasan*`）。
+
+关于 ASan / LSan / TSan / UBSan / MSan 的影子内存原理、互斥规则、报错读图以及 CMakePresets 接入，详见专题文章：[《C++ Sanitizer 专题》](/posts/cpp-sanitizers/)。
 
 ### 5. GDB 常用命令速查
 
